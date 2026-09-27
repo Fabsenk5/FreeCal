@@ -12,6 +12,10 @@ if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     );
 }
 
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVva2pjY3V2aHhtZ3VvemJmZmdyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ4MTkyNjIsImV4cCI6MjA5MDM5NTI2Mn0.XaFyb11h2jojtRQaFkcklyE9GU0ngS1-qu5zSnlNtQg';
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+
+if (!supabaseKey) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY or VITE_SUPABASE_ANON_KEY must be set in the backend environment');
+}
 
 export const supabaseAdmin = createClient(supabaseUrl, supabaseKey);

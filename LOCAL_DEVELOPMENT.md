@@ -60,7 +60,7 @@ The project is already configured to use the Altan Cloud backend. No environment
 
 ```env
 VITE_SUPABASE_URL=https://eeaf921a-3e9.db-pool-europe-west1.altan.ai
-VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjIwNzkxMDgzMzUsImlhdCI6MTc2Mzc0ODMzNSwiaXNzIjoic3VwYWJhc2UiLCJyb2xlIjoiYW5vbiJ9.RA7N8UZVIpBwamYWQxcBkLMVMov0TNy8_cSfnBOBpXM
+VITE_SUPABASE_ANON_KEY=your-anon-key-here
 ```
 
 If you create `.env.local`, update `src/lib/supabase.ts` to use environment variables:
