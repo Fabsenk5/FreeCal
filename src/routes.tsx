@@ -70,10 +70,10 @@ const routes = [
         ),
       },
       {
-        // Boards live in the bottom-nav tab system ("?tab=boards"); this
+        // Boards + Free Time live in the bottom-nav hub ("?tab=features"); this
         // route keeps deep links like /boards working.
         path: "boards",
-        element: <Navigate to="/?tab=boards" replace />,
+        element: <Navigate to="/?tab=features" replace />,
       },
       {
         path: "boards/:boardId",

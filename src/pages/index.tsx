@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { BottomNav } from '@/components/calendar/BottomNav';
 import { CalendarView } from './CalendarView';
-import { FreeTimeFinderV2 } from './FreeTimeFinderV2';
 import { Profile } from './Profile';
 import { EventWithAttendees } from '@/hooks/useEvents';
 import { supabase } from '@/lib/supabase';
@@ -14,7 +13,8 @@ import { supabase } from '@/lib/supabase';
 // FreeTimeFinderV2 stays eager as a core feature (no suspense flash).
 const CreateEvent = lazy(() => import('./CreateEvent').then(m => ({ default: m.CreateEvent })));
 const WorldMap = lazy(() => import('./WorldMap').then(m => ({ default: m.WorldMap })));
-const MoodBoards = lazy(() => import('./MoodBoards'));
+const Shopping = lazy(() => import('./Shopping'));
+const Features = lazy(() => import('./Features'));
 
 const TabFallback = () => (
   <div className="flex flex-col h-screen bg-background items-center justify-center">
@@ -23,9 +23,9 @@ const TabFallback = () => (
   </div>
 );
 
-type ActiveTab = 'calendar' | 'create' | 'worldmap' | 'freetime' | 'boards' | 'profile';
+type ActiveTab = 'calendar' | 'create' | 'worldmap' | 'shopping' | 'features' | 'profile';
 
-const VALID_TABS: ActiveTab[] = ['calendar', 'create', 'worldmap', 'freetime', 'boards', 'profile'];
+const VALID_TABS: ActiveTab[] = ['calendar', 'create', 'worldmap', 'shopping', 'features', 'profile'];
 
 function Index() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('calendar');
@@ -112,9 +112,11 @@ function Index() {
     }
 
     if (tab) {
-      const validTabs: ActiveTab[] = ['calendar', 'create', 'worldmap', 'freetime', 'boards', 'profile'];
-      if (validTabs.includes(tab as ActiveTab)) {
-        setActiveTab(tab as ActiveTab);
+      // Legacy deep links (?tab=freetime, ?tab=boards) land on the Features hub.
+      const legacyTab = tab === 'freetime' || tab === 'boards' ? 'features' : tab;
+      const validTabs: ActiveTab[] = ['calendar', 'create', 'worldmap', 'shopping', 'features', 'profile'];
+      if (validTabs.includes(legacyTab as ActiveTab)) {
+        setActiveTab(legacyTab as ActiveTab);
       }
       // Clean up the URL param
       searchParams.delete('tab');
@@ -148,10 +150,10 @@ function Index() {
         return <CreateEvent eventToEdit={eventToEdit} onEventSaved={handleEventSaved} initialDate={selectedCalendarDate} />;
       case 'worldmap':
         return <WorldMap />;
-      case 'freetime':
-        return <FreeTimeFinderV2 />;
-      case 'boards':
-        return <MoodBoards />;
+      case 'shopping':
+        return <Shopping />;
+      case 'features':
+        return <Features />;
       case 'profile':
         return <Profile />;
       default:

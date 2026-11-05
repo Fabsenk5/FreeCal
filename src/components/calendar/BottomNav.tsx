@@ -1,9 +1,9 @@
-import { Calendar, Plus, Clock, User, Globe, LayoutGrid } from 'lucide-react';
+import { Calendar, Plus, User, Globe, ShoppingCart, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface BottomNavProps {
-  activeTab: 'calendar' | 'create' | 'worldmap' | 'freetime' | 'boards' | 'profile';
-  onTabChange: (tab: 'calendar' | 'create' | 'worldmap' | 'freetime' | 'boards' | 'profile') => void;
+  activeTab: 'calendar' | 'create' | 'worldmap' | 'shopping' | 'features' | 'profile';
+  onTabChange: (tab: 'calendar' | 'create' | 'worldmap' | 'shopping' | 'features' | 'profile') => void;
 }
 
 export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
@@ -11,8 +11,8 @@ export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
     { id: 'calendar' as const, label: 'Calendar', icon: Calendar },
     { id: 'create' as const, label: 'Create', icon: Plus },
     { id: 'worldmap' as const, label: 'Map', icon: Globe },
-    { id: 'freetime' as const, label: 'Free Time', icon: Clock },
-    { id: 'boards' as const, label: 'Boards', icon: LayoutGrid },
+    { id: 'shopping' as const, label: 'Einkauf', icon: ShoppingCart },
+    { id: 'features' as const, label: 'Features', icon: Sparkles },
     { id: 'profile' as const, label: 'Profile', icon: User },
   ];
 

@@ -43,7 +43,7 @@ export function MoodBoardDetail() {
     const [showShare, setShowShare] = useState(false);
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
-    const goToBoards = () => navigate('/?tab=boards');
+    const goToBoards = () => navigate('/?tab=features');
 
     const selectedPin = items.find(item => item.id === selectedPinId) ?? null;
 
