@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from 'react-leaflet';
 import { Icon, DivIcon } from 'leaflet';
-import { fetchTravelLocations, createTravelLocation, updateTravelLocation, deleteTravelLocation as deleteTravelLocationApi, TravelLocation } from '@/lib/api';
+import { createTravelLocation, updateTravelLocation, deleteTravelLocation as deleteTravelLocationApi, TravelLocation } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRelationships } from '@/hooks/useRelationships';
+import { useTravelLocations } from '@/hooks/useTravelLocations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, Plus, Search, MapPin, Heart, Filter, X, Calendar, User, Trash2, Edit } from 'lucide-react';
@@ -68,6 +69,13 @@ const createMarkerIcon = (type: 'visited' | 'wishlist' | 'shared') => {
     });
 };
 
+// Cached static marker icons (avoids allocating new DivIcon objects on every render)
+const MARKER_ICONS: Record<'visited' | 'wishlist' | 'shared', DivIcon> = {
+    visited: createMarkerIcon('visited'),
+    wishlist: createMarkerIcon('wishlist'),
+    shared: createMarkerIcon('shared'),
+};
+
 // Component to handle map click for adding new location
 function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number, lng: number) => void }) {
     useMapEvents({
@@ -94,8 +102,7 @@ function LocationCenterer({ userLocation }: { userLocation: [number, number] | n
 export function WorldMap() {
     const { user } = useAuth();
     const { relationships } = useRelationships();
-    const [locations, setLocations] = useState<TravelLocation[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { locations, loading, refreshLocations } = useTravelLocations();
     const [filter, setFilter] = useState<FilterType>('all');
     const [relationshipFilter, setRelationshipFilter] = useState<string | null>(null);
 
@@ -125,24 +132,6 @@ export function WorldMap() {
 
     // Selected location for details panel
     const [selectedLocation, setSelectedLocation] = useState<TravelLocation | null>(null);
-
-    // Fetch locations
-    const fetchLocations = useCallback(async () => {
-        if (!user) return;
-        try {
-            const data = await fetchTravelLocations(user.id);
-            setLocations(data);
-        } catch (error) {
-            console.error('Failed to fetch locations:', error);
-            toast.error('Failed to load locations');
-        } finally {
-            setLoading(false);
-        }
-    }, [user]);
-
-    useEffect(() => {
-        fetchLocations();
-    }, [fetchLocations]);
 
     // Get user's location for map centering
     useEffect(() => {
@@ -283,7 +272,7 @@ export function WorldMap() {
                 isWishlist: false,
                 notes: '',
             });
-            fetchLocations();
+            refreshLocations();
         } catch (error) {
             console.error('Failed to save location:', error);
             toast.error('Failed to save location');
@@ -299,7 +288,7 @@ export function WorldMap() {
         try {
             await deleteTravelLocationApi(id);
             toast.success('Location deleted');
-            setLocations(prev => prev.filter(l => l.id !== id));
+            refreshLocations();
             setSelectedLocation(null);
         } catch (error) {
             console.error('Failed to delete location:', error);
@@ -308,12 +297,12 @@ export function WorldMap() {
     };
 
     // Filter locations
-    const filteredLocations = locations.filter(loc => {
+    const filteredLocations = useMemo(() => locations.filter(loc => {
         if (filter === 'visited' && loc.isWishlist) return false;
         if (filter === 'wishlist' && !loc.isWishlist) return false;
         if (relationshipFilter && loc.withRelationshipId !== relationshipFilter) return false;
         return true;
-    });
+    }), [locations, filter, relationshipFilter]);
 
     // Get marker type
     const getMarkerType = (location: TravelLocation) => {
@@ -435,7 +424,7 @@ export function WorldMap() {
                         <Marker
                             key={location.id}
                             position={[parseFloat(location.latitude), parseFloat(location.longitude)]}
-                            icon={createMarkerIcon(getMarkerType(location))}
+                            icon={MARKER_ICONS[getMarkerType(location)]}
                             eventHandlers={{
                                 click: () => setSelectedLocation(location),
                             }}

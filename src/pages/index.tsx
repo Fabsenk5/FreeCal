@@ -4,17 +4,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { BottomNav } from '@/components/calendar/BottomNav';
 import { CalendarView } from './CalendarView';
-import { Profile } from './Profile';
 import { EventWithAttendees } from '@/hooks/useEvents';
 import { supabase } from '@/lib/supabase';
 
-// Lazy-load heavy tabs: CreateEvent pulls in the ICS/OCR import chain,
-// WorldMap pulls in leaflet. They load on first visit of the tab.
-// FreeTimeFinderV2 stays eager as a core feature (no suspense flash).
+// Lazy-load secondary tabs so the initial calendar bundle stays lean.
 const CreateEvent = lazy(() => import('./CreateEvent').then(m => ({ default: m.CreateEvent })));
 const WorldMap = lazy(() => import('./WorldMap').then(m => ({ default: m.WorldMap })));
 const Shopping = lazy(() => import('./Shopping'));
 const Features = lazy(() => import('./Features'));
+const Profile = lazy(() => import('./Profile').then(m => ({ default: m.Profile })));
 
 const TabFallback = () => (
   <div className="flex flex-col h-screen bg-background items-center justify-center">
@@ -137,15 +135,8 @@ function Index() {
     return () => window.removeEventListener('freecal:switch-tab', handleSwitchTab);
   }, []);
 
-  const renderContent = () => {
+  const renderSecondaryTab = () => {
     switch (activeTab) {
-      case 'calendar':
-        return <CalendarView
-          onEditEvent={handleEditEvent}
-          onSelectedDateChange={handleCalendarDateChange}
-          onQuickCreate={handleQuickCreate}
-          initialDate={selectedCalendarDate}
-        />;
       case 'create':
         return <CreateEvent eventToEdit={eventToEdit} onEventSaved={handleEventSaved} initialDate={selectedCalendarDate} />;
       case 'worldmap':
@@ -157,20 +148,26 @@ function Index() {
       case 'profile':
         return <Profile />;
       default:
-        return <CalendarView
-          onEditEvent={handleEditEvent}
-          onSelectedDateChange={handleCalendarDateChange}
-          onQuickCreate={handleQuickCreate}
-          initialDate={selectedCalendarDate}
-        />;
+        return null;
     }
   };
 
   return (
     <div className="min-h-screen bg-background">
-      <Suspense fallback={<TabFallback />}>
-        {renderContent()}
-      </Suspense>
+      {/* Keep CalendarView mounted so selected month, date and scroll position survive tab switches. */}
+      <div className={activeTab === 'calendar' ? undefined : 'hidden'}>
+        <CalendarView
+          onEditEvent={handleEditEvent}
+          onSelectedDateChange={handleCalendarDateChange}
+          onQuickCreate={handleQuickCreate}
+          initialDate={selectedCalendarDate}
+        />
+      </div>
+      {activeTab !== 'calendar' && (
+        <Suspense fallback={<TabFallback />}>
+          {renderSecondaryTab()}
+        </Suspense>
+      )}
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} />
     </div>
   );

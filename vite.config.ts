@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
+      includeAssets: ['favicon/favicon.ico', 'favicon/ios/180.png'],
 
       // Workbox runtime caching for offline support
       workbox: {
@@ -70,6 +70,22 @@ export default defineConfig(({ mode }) => ({
               },
             },
           },
+          {
+            // Moodboard signed storage URLs — CacheFirst for their 2h TTL so
+            // scrolling back through boards avoids re-downloading thumbnails.
+            urlPattern: /^https?:\/\/[^/]*\.supabase\.co\/storage\/v1\/object\/sign\/board-images\/.*/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'moodboard-images-cache',
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 2 * 60 * 60, // 2 hours (matches signed URL TTL)
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
         ],
       },
 
@@ -110,6 +126,22 @@ export default defineConfig(({ mode }) => ({
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'supabase-vendor': ['@supabase/supabase-js'],
+          'query-vendor': ['@tanstack/react-query'],
+          'date-vendor': ['date-fns'],
+          'radix-vendor': [
+            '@radix-ui/react-alert-dialog',
+            '@radix-ui/react-checkbox',
+            '@radix-ui/react-collapsible',
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-label',
+            '@radix-ui/react-progress',
+            '@radix-ui/react-scroll-area',
+            '@radix-ui/react-select',
+            '@radix-ui/react-slot',
+            '@radix-ui/react-switch',
+            '@radix-ui/react-tabs',
+          ],
         },
       },
     },

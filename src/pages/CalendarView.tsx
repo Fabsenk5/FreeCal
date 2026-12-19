@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Loader2, CalendarPlus } from 'lucide-react';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { InviteInbox } from '@/components/notifications/InviteInbox';
 import { MonthView } from '@/components/calendar/MonthView';
-import { useEvents } from '@/hooks/useEvents';
+import { useEvents, buildEventsQueryOptions } from '@/hooks/useEvents';
 import { useRelationships } from '@/hooks/useRelationships';
 import { formatDate, getMonthName } from '@/utils/dateUtils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -183,7 +184,19 @@ export function CalendarView({
   );
 
   const { relationships, loading: relLoading } = useRelationships();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  // Prefetch adjacent months so prev/next month switches render instantaneously.
+  useEffect(() => {
+    if (!user?.id) return;
+    for (const offset of [-1, 1]) {
+      const targetMonth = month + offset;
+      const rangeStart = new Date(year, targetMonth - 1, 1);
+      const rangeEnd = new Date(year, targetMonth + 2, 0, 23, 59, 59, 999);
+      void queryClient.prefetchQuery(buildEventsQueryOptions(user.id, { rangeStart, rangeEnd }));
+    }
+  }, [queryClient, user?.id, year, month]);
 
   // RSVP status of the current user per event id (R19: pending/declined marking).
   const myAttendanceById = useMemo(() => {

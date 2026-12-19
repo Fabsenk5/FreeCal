@@ -1,21 +1,47 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { RouterProvider } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import "./index.css";
 import { router } from "./routes";
 import { createQueryClient } from "./lib/queryClient";
 import { AuthProvider } from "./contexts/AuthContext";
-import { ValentineProvider } from "./contexts/ValentineContext";
-import { BirthdayProvider } from "./contexts/BirthdayContext";
+import { ValentineProvider, useValentineMode } from "./contexts/ValentineContext";
+import { BirthdayProvider, useBirthdayMode } from "./contexts/BirthdayContext";
 import { RelationshipRequestModal } from "./components/notifications/RelationshipRequestModal";
-import { FloatingHearts } from "./components/valentine/FloatingHearts";
-import { ValentineWelcome } from "./components/valentine/ValentineWelcome";
-import { BirthdayWelcome } from "./components/birthday/BirthdayWelcome";
 import { Toaster } from "./components/ui/sonner";
-// removed PushNotificationManager
+
+// Load seasonal overlays only while their respective event window is active.
+const FloatingHearts = lazy(() =>
+  import("./components/valentine/FloatingHearts").then((m) => ({ default: m.FloatingHearts }))
+);
+const ValentineWelcome = lazy(() =>
+  import("./components/valentine/ValentineWelcome").then((m) => ({ default: m.ValentineWelcome }))
+);
+const BirthdayWelcome = lazy(() =>
+  import("./components/birthday/BirthdayWelcome").then((m) => ({ default: m.BirthdayWelcome }))
+);
+
+function SeasonalOverlays() {
+  const { isValentineMode } = useValentineMode();
+  const { isBirthdayMode } = useBirthdayMode();
+
+  if (!isValentineMode && !isBirthdayMode) return null;
+
+  return (
+    <Suspense fallback={null}>
+      {isValentineMode && (
+        <>
+          <FloatingHearts />
+          <ValentineWelcome />
+        </>
+      )}
+      {isBirthdayMode && <BirthdayWelcome />}
+    </Suspense>
+  );
+}
 
 const App = () => {
-  // Single QueryClient for the whole app lifetime (P3). Lives outside the
+  // Single QueryClient for the whole app lifetime. Lives outside the
   // AuthProvider so the data cache survives auth-context internals; hooks
   // consume both contexts further down the tree.
   const [queryClient] = useState(() => createQueryClient());
@@ -28,9 +54,7 @@ const App = () => {
             <div className="min-h-screen">
               <RouterProvider router={router} />
               <RelationshipRequestModal />
-              <FloatingHearts />
-              <ValentineWelcome />
-              <BirthdayWelcome />
+              <SeasonalOverlays />
               <Toaster />
             </div>
           </BirthdayProvider>
