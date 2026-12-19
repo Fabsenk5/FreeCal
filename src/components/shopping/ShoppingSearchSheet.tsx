@@ -13,10 +13,11 @@ import {
     getPairings,
     getStarterSuggestions,
     inferCategoryForText,
+    resolveCatalogMatch,
     searchCatalog,
     type ShoppingCategoryId,
 } from '@/data/shoppingCatalog';
-import { categoryIcon, itemIcon } from './categoryIcons';
+import { categoryIcon, hasSpecificItemIcon, itemIcon } from './categoryIcons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -62,8 +63,11 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
         return getCatalogByCategory(activeCategory, exclude);
     }, [query, activeCategory, exclude, list.template]);
 
-    const selectedEntry = selectedKey ? getCatalogItem(selectedKey) : undefined;
-    const unitOptions = selectedEntry?.units ?? [];
+    const selectedMatched = useMemo(
+        () => (selectedKey ? resolveCatalogMatch(selectedKey, selectedName) : undefined),
+        [selectedKey, selectedName],
+    );
+    const unitOptions = selectedMatched?.units ?? [];
     const pairings = useMemo(
         () => (selectedKey ? getPairings(selectedKey, exclude) : []),
         [selectedKey, exclude],
@@ -96,17 +100,23 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
 
     const handleSelect = (key: string, name: string, isCustom = false, fallbackCategory?: string) => {
         const entry = getCatalogItem(key);
+        const matched = resolveCatalogMatch(key, name);
+        const effectiveFallback =
+            fallbackCategory && fallbackCategory !== 'sonstiges'
+                ? (fallbackCategory as ShoppingCategoryId)
+                : undefined;
         setSelectedKey(key);
         setSelectedName(name);
         setSelectedIsCustom(isCustom);
         setSelectedCategory(
             entry?.category ??
-                ((fallbackCategory as ShoppingCategoryId | undefined) ||
-                    inferCategoryForText(name, list.template)),
+                effectiveFallback ??
+                matched?.category ??
+                inferCategoryForText(name, list.template),
         );
         setAmount('1');
         setCustomAmount('');
-        setSelectedUnit(entry?.units?.[0] ?? '');
+        setSelectedUnit(matched?.units?.[0] ?? '');
         setNote('');
     };
 
@@ -185,9 +195,10 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                     {results.map(result => {
-                        const Icon = result.isCustom
+                        const hasCustomIcon = result.isCustom && hasSpecificItemIcon(result.key, result.name);
+                        const Icon = result.isCustom && !hasCustomIcon
                             ? Plus
-                            : itemIcon(result.key, result.entry?.category);
+                            : itemIcon(result.key, result.entry?.category, result.name);
                         const isSelected = selectedKey === result.key;
                         return (
                             <button
@@ -195,7 +206,7 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                                 type="button"
                                 onClick={() => handleSelect(result.key, result.name, result.isCustom, result.entry?.category)}
                                 className={cn(
-                                    'flex min-h-[84px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-white transition-transform active:scale-95',
+                                    'relative flex min-h-[84px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-white transition-transform active:scale-95',
                                     result.isCustom
                                         ? 'border-2 border-dashed border-muted-foreground/50 bg-transparent text-foreground'
                                         : 'bg-[#6FA795]',
@@ -203,6 +214,11 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                                     isSelected && result.isCustom && 'border-primary bg-primary/10',
                                 )}
                             >
+                                {hasCustomIcon && (
+                                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary/15 text-primary">
+                                        <Plus className="h-3 w-3" strokeWidth={2.25} />
+                                    </span>
+                                )}
                                 <Icon className="h-6 w-6" strokeWidth={1.5} />
                                 <span className="w-full truncate text-center text-xs font-semibold">
                                     {result.isCustom ? `"${result.name}"` : result.name}
@@ -321,12 +337,12 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                         <div className="mb-1.5 text-xs font-medium text-muted-foreground">Zuletzt verwendet</div>
                         <div className="grid grid-cols-3 gap-2">
                             {recent.map(item => {
-                                const RecentIcon = itemIcon(item.catalog_key, item.category);
+                                const RecentIcon = itemIcon(item.catalog_key, item.category, item.name);
                                 return (
                                     <button
                                         key={item.catalog_key}
                                         type="button"
-                                        onClick={() => handleSelect(item.catalog_key, item.name, false, item.category)}
+                                        onClick={() => handleSelect(item.catalog_key, item.name, item.catalog_key.startsWith('custom:'), item.category)}
                                         className="flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl bg-[#6FA795]/70 px-2 py-2 text-white transition-transform active:scale-95"
                                     >
                                         <RecentIcon className="h-5 w-5" strokeWidth={1.5} />

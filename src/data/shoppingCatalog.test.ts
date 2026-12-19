@@ -10,11 +10,13 @@ import {
     inferCategoryForText,
     normalizeKey,
     recentKeys,
+    resolveCatalogMatch,
+    resolveEffectiveCategory,
     searchCatalog,
     SHOPPING_CATALOG,
     SHOPPING_CATEGORIES,
 } from './shoppingCatalog';
-import { ITEM_ICON_MAP } from '@/components/shopping/categoryIcons';
+import { hasSpecificItemIcon, ITEM_ICON_MAP, itemIcon } from '@/components/shopping/categoryIcons';
 
 describe('searchCatalog', () => {
     it('finds exact and prefix matches first', () => {
@@ -146,6 +148,94 @@ describe('recentKeys', () => {
             { catalog_key: 'milch' },
         ];
         expect(recentKeys(rows)).toEqual(['milch', 'brot']);
+    });
+});
+
+describe('smart resolution for legacy custom & compound items', () => {
+    it('resolves all four reported legacy sonstiges items with exact categories and icons', () => {
+        const legacyItems = [
+            {
+                catalog_key: 'custom:frischhaltefolie',
+                name: 'Frischhaltefolie',
+                category: 'sonstiges',
+                expectedCategory: 'haushalt',
+                expectedIcon: ITEM_ICON_MAP.Scroll,
+            },
+            {
+                catalog_key: 'custom:haushaltsrolle',
+                name: 'Haushaltsrolle',
+                category: 'sonstiges',
+                expectedCategory: 'haushalt',
+                expectedIcon: ITEM_ICON_MAP.Scroll,
+            },
+            {
+                catalog_key: 'custom:salatkerne',
+                name: 'Salatkerne',
+                category: 'sonstiges',
+                expectedCategory: 'vorrat-konserven',
+                expectedIcon: ITEM_ICON_MAP.Nut,
+            },
+            {
+                catalog_key: 'custom:seife-duschgel',
+                name: 'Seife/Duschgel',
+                category: 'sonstiges',
+                expectedCategory: 'pflege',
+                expectedIcon: ITEM_ICON_MAP.SoapDispenserDroplet,
+            },
+        ];
+
+        for (const row of legacyItems) {
+            expect(resolveEffectiveCategory(row), row.name).toBe(row.expectedCategory);
+            expect(itemIcon(row.catalog_key, row.category, row.name), row.name).toBe(row.expectedIcon);
+            expect(hasSpecificItemIcon(row.catalog_key, row.name), row.name).toBe(true);
+        }
+
+        const grouped = groupItemsByCategory(legacyItems, 'lebensmittel');
+        expect(grouped.map(g => g.category.id)).toEqual([
+            'vorrat-konserven',
+            'haushalt',
+            'pflege',
+        ]);
+        expect(grouped.some(g => g.category.id === 'sonstiges')).toBe(false);
+    });
+
+    it('handles compound names, inflections, qualifiers and avoids false homographs', () => {
+        expect(resolveEffectiveCategory({ catalog_key: 'custom:duschgel-seife', name: 'Duschgel/Seife', category: 'sonstiges' })).toBe('pflege');
+        expect(itemIcon('custom:duschgel-seife', 'sonstiges', 'Duschgel/Seife')).toBe(ITEM_ICON_MAP.ShowerHead);
+
+        expect(resolveEffectiveCategory({ catalog_key: 'custom:zewa', name: 'Zewa Haushaltsrolle 4er', category: 'sonstiges' })).toBe('haushalt');
+        expect(itemIcon('custom:zewa', 'sonstiges', 'Zewa Haushaltsrolle 4er')).toBe(ITEM_ICON_MAP.Scroll);
+
+        expect(resolveEffectiveCategory({ catalog_key: 'custom:bio-folie', name: 'Bio-Frischhaltefolien 30m', category: 'sonstiges' })).toBe('haushalt');
+        expect(itemIcon('custom:bio-folie', 'sonstiges', 'Bio-Frischhaltefolien 30m')).toBe(ITEM_ICON_MAP.Scroll);
+
+        expect(resolveCatalogMatch('custom:kraeuterfrischkaese', 'Kräuterfrischkäse')?.key).toBe('frischkaese');
+        expect(itemIcon('custom:kraeuterfrischkaese', 'sonstiges', 'Kräuterfrischkäse')).toBe(ITEM_ICON_MAP.Cheese);
+
+        // Head noun beats prefix
+        expect(resolveCatalogMatch('custom:kuerbiskernbrot', 'Kürbiskernbrot')?.category).toBe('brot-gebaeck');
+        expect(itemIcon('custom:kuerbiskernbrot', 'sonstiges', 'Kürbiskernbrot')).toBe(ITEM_ICON_MAP.Sandwich);
+
+        // Guarded German homographs
+        expect(resolveCatalogMatch('custom:wildschwein', 'Wildschwein')?.category).toBe('fleisch-fisch');
+        expect(itemIcon('custom:wildschwein', 'sonstiges', 'Wildschwein')).toBe(ITEM_ICON_MAP.Beef);
+        expect(resolveEffectiveCategory({ catalog_key: 'custom:gartenschlauch', name: 'Gartenschlauch', category: 'sonstiges' })).not.toBe('obst-gemuese');
+
+        // Known catalog item whose canonical category relocated (pizza: getreide -> tiefkuehl)
+        expect(resolveEffectiveCategory({ catalog_key: 'pizza', name: 'TK-Pizza', category: 'getreide' })).toBe('tiefkuehl');
+
+        // Explicit non-sonstiges category on a custom item is preserved
+        expect(resolveEffectiveCategory({ catalog_key: 'custom:spezial-ding', name: 'Spezial Ding', category: 'einrichtung' })).toBe('einrichtung');
+    });
+
+    it('surfaces multi-token search hits and new synonyms', () => {
+        const combo = searchCatalog('Seife/Duschgel');
+        expect(combo.some(r => r.key === 'seife')).toBe(true);
+        expect(combo.some(r => r.key === 'duschgel')).toBe(true);
+        expect(combo.some(r => r.isCustom && r.name === 'Seife/Duschgel')).toBe(true);
+
+        expect(searchCatalog('Haushaltsrolle').some(r => r.key === 'kuechenrolle')).toBe(true);
+        expect(searchCatalog('Salatkerne').some(r => r.key === 'salatkerne')).toBe(true);
     });
 });
 

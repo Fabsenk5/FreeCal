@@ -119,6 +119,10 @@ export type ShoppingIconName =
     | 'Mail'
     | 'Pencil'
     | 'ShoppingBag'
+    | 'Bath'
+    | 'PaperBag'
+    | 'Scissors'
+    | 'Leaf'
     | 'Package'
     | 'Sparkles'
     | 'Droplets';
@@ -261,7 +265,9 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('spargel', 'Spargel', 'obst-gemuese', 'Sprout', { synonyms: ['grüner spargel', 'weißer spargel'], pairing: ['kartoffeln', 'butter'], units: ['Bund', 'g'] }),
     item('mais', 'Mais', 'obst-gemuese', 'Wheat', { synonyms: ['maiskolben', 'zuckermais'], units: ['Stk', 'Pack'] }),
     item('spinat', 'Spinat', 'obst-gemuese', 'LeafyGreen', { synonyms: ['blattspinat', 'babyspinat'], units: G }),
-    item('salat', 'Salat', 'obst-gemuese', 'Salad', { synonyms: ['kopfsalat', 'eisbergsalat', 'rucola', 'feldsalat', 'romana'], pairing: ['tomaten', 'gurken', 'olivenoel', 'essig'], units: ['Stk', 'Pack'] }),
+    item('salat', 'Salat', 'obst-gemuese', 'Salad', { synonyms: ['kopfsalat', 'eisbergsalat', 'rucola', 'feldsalat', 'romana'], pairing: ['tomaten', 'gurken', 'olivenoel', 'essig', 'salatkerne'], units: ['Stk', 'Pack'] }),
+    item('kohl', 'Kohl', 'obst-gemuese', 'LeafyGreen', { synonyms: ['weißkohl', 'rotkohl', 'wirsing', 'spitzkohl', 'chinakohl', 'grünkohl', 'rosenkohl'], units: ['Stk', 'g'] }),
+    item('rote-bete', 'Rote Bete', 'obst-gemuese', 'Carrot', { synonyms: ['rote beete', 'rande'], units: ['Pack', 'g'] }),
     item('kraeuter', 'Kräuter', 'obst-gemuese', 'Sprout', { synonyms: ['basilikum', 'petersilie', 'schnittlauch', 'koriander', 'dill', 'minze'], units: ['Bund', 'Topf'] }),
     item('pilze', 'Pilze', 'obst-gemuese', 'Sprout', { synonyms: ['champignons', 'champignon', 'pfifferlinge'], pairing: ['sahne', 'spaghetti', 'zwiebeln'], units: G }),
     item('kuerbis', 'Kürbis', 'obst-gemuese', 'Carrot', { synonyms: ['kürbis', 'hokkaido', 'butternut'], units: STK }),
@@ -305,6 +311,7 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('mozzarella', 'Mozzarella', 'milch-kaese', 'Cheese', { synonyms: ['burrata', 'büffelmozzarella'], pairing: ['tomaten', 'pizza', 'kraeuter'], units: ['Pack', 'Stk'] }),
     item('parmesan', 'Parmesan', 'milch-kaese', 'Cheese', { synonyms: ['grana padano', 'pecorino'], pairing: ['spaghetti', 'tomatensauce', 'pesto'], units: G }),
     item('reibekaese', 'Reibkäse', 'milch-kaese', 'Cheese', { synonyms: ['reibekäse', 'geriebener käse', 'streukäse'], pairing: ['spaghetti', 'pizza'], units: G }),
+    item('grillkaese', 'Grillkäse / Halloumi', 'milch-kaese', 'Cheese', { synonyms: ['halloumi', 'grillkäse', 'ziegenkäse', 'ricotta'], units: ['Pack', 'g'] }),
     item('pudding', 'Pudding', 'milch-kaese', 'IceCreamBowl', { synonyms: ['milchreis', 'mousse', 'joghurt drink'], units: ['Pack', 'Becher'] }),
 
     // ---- Fleisch, Fisch & Veggie ----
@@ -341,6 +348,8 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('hefe', 'Hefe', 'getreide', 'Package', { synonyms: ['trockenhefe', 'frische hefe'], pairing: ['mehl'], units: ['Stk', 'Pack'] }),
     item('backpulver', 'Backpulver', 'getreide', 'Package', { synonyms: ['natron'], pairing: ['mehl'], units: ['Pack'] }),
     item('paniermehl', 'Paniermehl', 'getreide', 'Wheat', { synonyms: ['semmelbrösel'], units: ['Pack', 'g'] }),
+    item('backkakao', 'Backkakao', 'getreide', 'Sparkles', { synonyms: ['kakaopulver backen', 'schokodrops', 'kuvertüre', 'backschokolade'], pairing: ['mehl', 'zucker', 'butter'], units: ['Pack', 'g'] }),
+    item('speisestaerke', 'Speisestärke', 'getreide', 'Wheat', { synonyms: ['mondamin', 'stärke', 'gelatine', 'agar-agar'], units: ['Pack', 'g'] }),
 
     // ---- Vorrat, Soßen & Gewürze ----
     item('tomatensauce', 'Tomatensauce', 'vorrat-konserven', 'CookingPot', { synonyms: ['passata', 'tomatensosse', 'pizzatomaten'], pairing: ['spaghetti', 'parmesan', 'hackfleisch'], units: ['Glas', 'Dose'] }),
@@ -367,6 +376,13 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('gewuerze-paprika', 'Paprikapulver', 'vorrat-konserven', 'Flame', { synonyms: ['paprika edelsüß', 'rosenscharf'], units: ['Glas', 'Pack'] }),
     item('gewuerze-oregano', 'Oregano', 'vorrat-konserven', 'Sprout', { synonyms: ['italienische kräuter', 'thymian', 'rosmarin'], pairing: ['tomatensauce', 'pizza'], units: ['Glas', 'Pack'] }),
     item('gewuerze-zimt', 'Zimt', 'vorrat-konserven', 'Sparkles', { pairing: ['haferflocken', 'aepfel'], units: ['Glas', 'Pack'] }),
+    item('salatkerne', 'Salatkerne', 'vorrat-konserven', 'Nut', { synonyms: ['kerne', 'kernemix', 'salatkerne mix', 'sonnenblumenkerne', 'kürbiskerne', 'pinienkerne', 'salat-topping', 'salattopping'], pairing: ['salat', 'olivenoel', 'essig', 'tomaten'], units: ['Pack', 'g'] }),
+    item('samen-saaten', 'Samen & Saaten', 'vorrat-konserven', 'Sprout', { synonyms: ['chiasamen', 'chia', 'leinsamen', 'sesam', 'hanfsamen', 'flohsamenschalen', 'saaten', 'körner'], pairing: ['joghurt', 'haferflocken', 'salat'], units: ['Pack', 'g'] }),
+    item('croutons', 'Croutons', 'vorrat-konserven', 'Cookie', { synonyms: ['röstzwiebeln', 'salatcroutons'], pairing: ['salat', 'salatkerne'], units: ['Pack', 'g'] }),
+    item('salatdressing', 'Salatdressing', 'vorrat-konserven', 'Droplets', { synonyms: ['dressing', 'vinaigrette', 'balsamicocreme', 'crema di balsamico'], pairing: ['salat', 'salatkerne', 'tomaten'], units: ['Flasche'] }),
+    item('tomatenmark', 'Tomatenmark', 'vorrat-konserven', 'CookingPot', { synonyms: ['tomatenpüree'], pairing: ['zwiebeln', 'knoblauch', 'hackfleisch'], units: ['Tube', 'Dose'] }),
+    item('oliven', 'Oliven', 'vorrat-konserven', 'Cherry', { synonyms: ['kapern', 'peperoni glas', 'getrocknete tomaten', 'antipasti'], units: ['Glas', 'Pack'] }),
+    item('gewuerzgurken', 'Gewürzgurken', 'vorrat-konserven', 'LeafyGreen', { synonyms: ['essiggurken', 'cornichons', 'silberzwiebeln', 'eingelegte gurken'], units: ['Glas'] }),
 
     // ---- Tiefkühl ----
     item('pizza', 'TK-Pizza', 'tiefkuehl', 'Pizza', { synonyms: ['pizza', 'tiefkühlpizza', 'flammkuchen'], pairing: ['reibekaese', 'salat'], units: STK }),
@@ -412,12 +428,12 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
 
     // ---- Haushalt & Küche ----
     item('wc-papier', 'WC-Papier', 'haushalt', 'Toilet', { synonyms: ['klopapier', 'toilettenpapier'], units: ['Pack'] }),
-    item('kuechenrolle', 'Küchenrolle', 'haushalt', 'Scroll', { synonyms: ['küchenrolle', 'zewa', 'haushaltspapier'], units: ['Pack'] }),
+    item('kuechenrolle', 'Küchenrolle', 'haushalt', 'Scroll', { synonyms: ['küchenrolle', 'haushaltsrolle', 'haushaltspapier', 'küchenpapier', 'küchentücher', 'zewa', 'krepp'], units: ['Pack'] }),
     item('servietten', 'Servietten', 'haushalt', 'Scroll', { units: ['Pack'] }),
     item('backpapier', 'Backpapier', 'haushalt', 'Scroll', { units: ['Pack', 'Rolle'] }),
-    item('alufolie', 'Alufolie', 'haushalt', 'Scroll', { synonyms: ['aluminiumfolie'], units: ['Rolle'] }),
-    item('frischhaltefolie', 'Frischhaltefolie', 'haushalt', 'Scroll', { units: ['Rolle'] }),
-    item('gefrierbeutel', 'Gefrierbeutel', 'haushalt', 'Trash2', { synonyms: ['zip-beutel', 'frischhaltebeutel'], units: ['Pack'] }),
+    item('alufolie', 'Alufolie', 'haushalt', 'Scroll', { synonyms: ['aluminiumfolie', 'silberfolie'], units: ['Rolle'] }),
+    item('frischhaltefolie', 'Frischhaltefolie', 'haushalt', 'Scroll', { synonyms: ['klarsichtfolie', 'plastikfolie', 'folie'], units: ['Rolle'] }),
+    item('gefrierbeutel', 'Gefrierbeutel', 'haushalt', 'PaperBag', { synonyms: ['zip-beutel', 'frischhaltebeutel', 'butterbrotbeutel', 'brottüten', 'gefriertüten'], units: ['Pack'] }),
     item('muellbeutel', 'Müllbeutel', 'haushalt', 'Trash2', { synonyms: ['müllsäcke', 'kehrichtsäcke', 'abfallsäcke', 'biobeutel'], units: ['Rolle', 'Pack'] }),
     item('spuelmittel', 'Spülmittel', 'haushalt', 'SprayCan', { synonyms: ['abwaschmittel', 'spüli'], units: ['Flasche'] }),
     item('spuelmaschinentabs', 'Spülmaschinentabs', 'haushalt', 'Sparkles', { synonyms: ['geschirrspültabs', 'tabs', 'salz spülmaschine'], units: ['Pack'] }),
@@ -433,10 +449,17 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('kerzen', 'Kerzen', 'haushalt', 'Flame', { synonyms: ['teelichter', 'stabkerzen'], units: ['Pack'] }),
     item('katzenfutter', 'Katzenfutter', 'haushalt', 'Cat', { synonyms: ['katzenstreu', 'tierfutter', 'katzensnack'], units: ['Pack', 'Dose'] }),
     item('hundefutter', 'Hundefutter', 'haushalt', 'Dog', { synonyms: ['hundesnack', 'leckerli', 'tierfutter'], units: ['Pack', 'Dose'] }),
+    item('geschirrspuelsalz', 'Spülmaschinensalz', 'haushalt', 'Sparkles', { synonyms: ['geschirrspülsalz', 'regeneriersalz', 'spülsalz'], units: ['Pack', 'kg'] }),
+    item('entkalker', 'Entkalker', 'haushalt', 'Droplets', { synonyms: ['kaffeemaschinenentkalker', 'zitronensäure', 'kalkreiniger'], units: ['Flasche', 'Pack'] }),
+    item('scheuermilch', 'Scheuermilch', 'haushalt', 'BrushCleaning', { synonyms: ['ceranfeldreiniger', 'backofenreiniger', 'entfetter', 'rohrreiniger'], units: ['Flasche'] }),
+    item('bodenreiniger', 'Bodenreiniger', 'haushalt', 'MopSparkles', { synonyms: ['parkettreiniger', 'laminatreiniger', 'bodentücher', 'swiffer', 'wischmop'], units: ['Flasche', 'Pack'] }),
+    item('fleckentferner', 'Fleckentferner', 'haushalt', 'WashingMachine', { synonyms: ['fleckenspray', 'gallseife', 'bleiche'], units: ['Flasche', 'Pack'] }),
+    item('kaffeefilter', 'Kaffeefilter', 'haushalt', 'Coffee', { synonyms: ['filtertüten', 'filterpapier'], units: ['Pack'] }),
+    item('feuerzeug', 'Feuerzeug / Streichhölzer', 'haushalt', 'Flame', { synonyms: ['streichhölzer', 'anzünder', 'grillkohle'], units: ['Pack', 'Stk'] }),
 
     // ---- Drogerie & Pflege ----
-    item('seife', 'Seife', 'pflege', 'SoapDispenserDroplet', { synonyms: ['handseife', 'flüssigseife'], units: ['Stk', 'Flasche', 'Nachfüllpack'] }),
-    item('duschgel', 'Duschgel', 'pflege', 'ShowerHead', { synonyms: ['duschbad', 'badezusatz'], units: ['Flasche'] }),
+    item('seife', 'Seife', 'pflege', 'SoapDispenserDroplet', { synonyms: ['handseife', 'flüssigseife', 'seifenstück', 'waschlotion', 'stückseife'], units: ['Stk', 'Flasche', 'Nachfüllpack'] }),
+    item('duschgel', 'Duschgel', 'pflege', 'ShowerHead', { synonyms: ['duschbad', 'duschcreme', 'duschschaum', 'bodywash'], units: ['Flasche'] }),
     item('shampoo', 'Shampoo', 'pflege', 'SoapDispenserDroplet', { synonyms: ['haarschampoo'], units: ['Flasche'] }),
     item('spuelung', 'Haarspülung', 'pflege', 'SoapDispenserDroplet', { synonyms: ['conditioner', 'haarkur'], units: ['Flasche'] }),
     item('deo', 'Deo', 'pflege', 'PerfumeBottle', { synonyms: ['deodorant', 'deospray', 'deoroller'], units: ['Stk', 'Dose'] }),
@@ -458,6 +481,10 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('desinfektionsmittel', 'Desinfektionsmittel', 'pflege', 'HeartPulse', { synonyms: ['desinfektion', 'händedesinfektion'], units: ['Flasche'] }),
     item('vitamine', 'Vitamine', 'pflege', 'Pill', { synonyms: ['magnesium', 'vitamin d', 'nahrungsergänzung'], units: ['Pack', 'Dose'] }),
     item('schmerztabletten', 'Schmerztabletten', 'pflege', 'PillBottle', { synonyms: ['ibuprofen', 'paracetamol', 'nasenspray', 'apotheke'], units: ['Pack'] }),
+    item('badezusatz', 'Badezusatz', 'pflege', 'Bath', { synonyms: ['badesalz', 'badebombe', 'entspannungsbad', 'schaumbad'], units: ['Flasche', 'Pack'] }),
+    item('damenhygiene', 'Hygieneartikel', 'pflege', 'HeartPulse', { synonyms: ['tampons', 'binden', 'slipeinlagen', 'intimpflege'], units: ['Pack'] }),
+    item('kontaktlinsen', 'Kontaktlinsenlösung', 'pflege', 'Droplets', { synonyms: ['kontaktlinsen', 'augentropfen', 'brillenputztücher'], units: ['Flasche', 'Pack'] }),
+    item('windeln', 'Windeln & Babypflege', 'pflege', 'HeartPulse', { synonyms: ['pampers', 'babyfeuchttücher', 'wundschutzcreme', 'babynahrung'], units: ['Pack'] }),
 
     // ---- Wohnen & Einrichtung ----
     item('kissen', 'Kissen', 'einrichtung', 'BedDouble', { synonyms: ['dekokissen', 'kopfkissen', 'kissenbezug'], units: STK }),
@@ -486,7 +513,7 @@ export const SHOPPING_CATALOG: CatalogItem[] = [
     item('geschenkpapier', 'Geschenkpapier', 'sonstiges', 'Gift', { synonyms: ['geschenk', 'geschenkband', 'tüte'], units: ['Rolle', 'Stk'] }),
     item('grusskarte', 'Grußkarte', 'sonstiges', 'Mail', { synonyms: ['karte', 'geburtstagskarte', 'briefumschlag'], units: STK }),
     item('briefmarken', 'Briefmarken', 'sonstiges', 'Mail', { synonyms: ['marke', 'post'], units: ['Stk', 'Bogen'] }),
-    item('schreibwaren', 'Schreibwaren', 'sonstiges', 'Pencil', { synonyms: ['stift', 'kugelschreiber', 'block', 'notizbuch'], units: ['Stk', 'Pack'] }),
+    item('schreibwaren', 'Schreibwaren', 'sonstiges', 'Pencil', { synonyms: ['stift', 'kugelschreiber', 'block', 'notizbuch', 'schere', 'klebestift', 'textmarker'], units: ['Stk', 'Pack'] }),
 ];
 
 const byKey = new Map(SHOPPING_CATALOG.map(entry => [entry.key, entry]));
@@ -599,19 +626,209 @@ export function getCatalogByCategory(
         .map(toSearchResult);
 }
 
+/** Generic packaging/qualifier words ignored during smart token matching. */
+const TOKEN_STOP_WORDS = new Set([
+    'bio', 'neu', 'xxl', 'xl', 'gross', 'groß', 'klein', 'mini', 'extra',
+    'frisch', 'frische', 'frischer', 'frisches', 'fein', 'feine',
+    'klassik', 'classic', 'original', 'natur', 'light', 'zero',
+    'ohne', 'mit', 'oder', 'und', 'fuer', 'für', 'zum', 'zur', 'von', 'aus',
+    'pack', 'packung', 'dose', 'glas', 'flasche', 'beutel', 'tube', 'rolle',
+    'stk', 'stueck', 'stück', 'mix', 'set',
+]);
+
+const NUMBER_OR_UNIT_TOKEN_RE = /^\d+([.,]\d+)?(er|g|kg|ml|l|m|cm|mm|stk|x)?$/i;
+
+/**
+ * Split free-text item names into meaningful tokens for compound/multi-item
+ * matching (e.g. "Seife/Duschgel" -> ["Seife", "Duschgel"],
+ * "Zewa Haushaltsrolle 4er" -> ["Zewa", "Haushaltsrolle"]).
+ */
+export function tokenizeShoppingText(text: string): string[] {
+    return text
+        .split(/[/\\&+,;()[\]|:–—\-\s]+/)
+        .map(token => token.trim())
+        .filter(token => {
+            if (!token || token.length < 2) return false;
+            if (NUMBER_OR_UNIT_TOKEN_RE.test(token)) return false;
+            const folded = foldGerman(token);
+            return !TOKEN_STOP_WORDS.has(token.toLowerCase()) && !TOKEN_STOP_WORDS.has(folded);
+        });
+}
+
+const exactMatchIndex = new Map<string, CatalogItem>();
+
+function registerExact(term: string, entry: CatalogItem): void {
+    const raw = term.trim().toLowerCase();
+    if (!raw) return;
+    const fold = foldGerman(raw);
+    const simple = foldGermanSimple(raw);
+    if (!exactMatchIndex.has(raw)) exactMatchIndex.set(raw, entry);
+    if (!exactMatchIndex.has(fold)) exactMatchIndex.set(fold, entry);
+    if (!exactMatchIndex.has(simple)) exactMatchIndex.set(simple, entry);
+}
+
+// Pass 1: primary display names (highest precedence)
+for (const entry of SHOPPING_CATALOG) {
+    registerExact(entry.name, entry);
+}
+// Pass 2: synonyms
+for (const entry of SHOPPING_CATALOG) {
+    if (entry.synonyms) {
+        for (const syn of entry.synonyms) {
+            registerExact(syn, entry);
+        }
+    }
+}
+// Pass 3: stable catalog keys
+for (const entry of SHOPPING_CATALOG) {
+    registerExact(entry.key, entry);
+}
+
+interface CompoundTerm {
+    fold: string;
+    simple: string;
+    len: number;
+    entry: CatalogItem;
+}
+
+const compoundTerms: CompoundTerm[] = [];
+const seenCompound = new Set<string>();
+
+function registerCompound(term: string, entry: CatalogItem): void {
+    const fold = foldGerman(term.trim());
+    const simple = foldGermanSimple(term.trim());
+    if (fold.length < 4) return;
+    const sig = `${fold}::${entry.key}`;
+    if (seenCompound.has(sig)) return;
+    seenCompound.add(sig);
+    compoundTerms.push({ fold, simple, len: fold.length, entry });
+}
+
+for (const entry of SHOPPING_CATALOG) {
+    registerCompound(entry.name, entry);
+    if (entry.synonyms) {
+        for (const syn of entry.synonyms) {
+            registerCompound(syn, entry);
+        }
+    }
+}
+compoundTerms.sort((a, b) => b.len - a.len);
+
+function lookupExact(text: string): CatalogItem | undefined {
+    const raw = text.trim().toLowerCase();
+    if (!raw) return undefined;
+    return (
+        exactMatchIndex.get(raw) ??
+        exactMatchIndex.get(foldGerman(raw)) ??
+        exactMatchIndex.get(foldGermanSimple(raw))
+    );
+}
+
+function isGuardedHomograph(termFold: string, tokenFold: string): boolean {
+    if (termFold === 'wein' && tokenFold.endsWith('schwein')) return true;
+    if (termFold === 'lauch' && tokenFold.endsWith('schlauch')) return true;
+    if (termFold === 'reis' && /(p|k)reis$/i.test(tokenFold)) return true;
+    return false;
+}
+
+/**
+ * Intelligently resolve a shopping item to its best matching catalog entry.
+ * Works for direct catalog keys, legacy `custom:*` rows renamed/re-entered
+ * before a catalog expansion, compound German nouns ("Kräuterfrischkäse"),
+ * inflections ("Frischhaltefolien"), and multi-item text ("Seife/Duschgel").
+ */
+export function resolveCatalogMatch(
+    catalogKey?: string | null,
+    name?: string | null,
+): CatalogItem | undefined {
+    // 1. Direct catalog key lookup
+    if (catalogKey) {
+        const direct = byKey.get(catalogKey);
+        if (direct) return direct;
+    }
+
+    // 2. Effective display text (fallback to custom slug if name is missing)
+    const effectiveText =
+        name?.trim() ||
+        (catalogKey?.startsWith('custom:') ? catalogKey.slice(7).replace(/-/g, ' ').trim() : '');
+    if (!effectiveText) return undefined;
+
+    // 3. Full-text exact / umlaut-folded lookup
+    const fullMatch = lookupExact(effectiveText);
+    if (fullMatch) return fullMatch;
+
+    // 4. Tokenized lookup (adjacent bigrams, then single tokens left-to-right)
+    const tokens = tokenizeShoppingText(effectiveText);
+    for (let i = 0; i < tokens.length - 1; i++) {
+        const bigramMatch = lookupExact(`${tokens[i]} ${tokens[i + 1]}`);
+        if (bigramMatch) return bigramMatch;
+    }
+    for (const token of tokens) {
+        const tokenMatch = lookupExact(token);
+        if (tokenMatch) return tokenMatch;
+    }
+
+    // 5. Compound / inflection matching across tokens (suffix > prefix > substring)
+    let bestSuffix: { len: number; entry: CatalogItem } | null = null;
+    let bestPrefix: { len: number; entry: CatalogItem } | null = null;
+    let bestSub: { len: number; entry: CatalogItem } | null = null;
+
+    for (const token of tokens) {
+        const tokenFold = foldGerman(token);
+        const tokenSimple = foldGermanSimple(token);
+
+        for (const term of compoundTerms) {
+            if (isGuardedHomograph(term.fold, tokenFold)) continue;
+
+            // Tier 1: German head-noun suffix match (len >= 4)
+            if (
+                tokenFold.endsWith(term.fold) ||
+                tokenSimple.endsWith(term.simple)
+            ) {
+                if (!bestSuffix || term.len > bestSuffix.len) {
+                    bestSuffix = { len: term.len, entry: term.entry };
+                }
+                continue;
+            }
+
+            // Tier 2: German plural/inflection prefix match (len >= 5, short tail)
+            if (
+                term.len >= 5 &&
+                tokenFold.length <= term.len + 3 &&
+                (tokenFold.startsWith(term.fold) || tokenSimple.startsWith(term.simple))
+            ) {
+                if (!bestPrefix || term.len > bestPrefix.len) {
+                    bestPrefix = { len: term.len, entry: term.entry };
+                }
+                continue;
+            }
+
+            // Tier 3: Substring match (len >= 5)
+            if (
+                term.len >= 5 &&
+                (tokenFold.includes(term.fold) || tokenSimple.includes(term.simple))
+            ) {
+                if (!bestSub || term.len > bestSub.len) {
+                    bestSub = { len: term.len, entry: term.entry };
+                }
+            }
+        }
+    }
+
+    return bestSuffix?.entry ?? bestPrefix?.entry ?? bestSub?.entry;
+}
+
 /**
  * Group list/pantry items by supermarket/template aisle order and sort
  * items alphabetically (German) inside each category.
  */
-export function groupItemsByCategory<T extends { category: string; name: string }>(
+export function groupItemsByCategory<T extends { category: string; name: string; catalog_key?: string }>(
     items: T[],
     template?: ShoppingListTemplate,
 ): Array<{ category: ShoppingCategory; items: T[] }> {
     const grouped = new Map<ShoppingCategoryId, T[]>();
     for (const row of items) {
-        const id: ShoppingCategoryId = categoryById.has(row.category as ShoppingCategoryId)
-            ? (row.category as ShoppingCategoryId)
-            : 'sonstiges';
+        const id = resolveEffectiveCategory(row);
         const list = grouped.get(id);
         if (list) list.push(row);
         else grouped.set(id, [row]);
@@ -631,8 +848,8 @@ export function groupItemsByCategory<T extends { category: string; name: string 
 
 const CATEGORY_KEYWORD_RULES: Array<{ category: ShoppingCategoryId; pattern: RegExp }> = [
     { category: 'tiefkuehl', pattern: /\b(tk|tiefkühl|tiefkuehl|eis|pizza|pommes|frozen)\b/i },
-    { category: 'pflege', pattern: /(seife|shampoo|spülung|spuelung|dusch|creme|lotion|deo|zahn|rasier|makeup|make-up|watte|taschentuch|taschentücher|pflaster|desinfektion|vitamin|tablette|apotheke|sonnencreme)/i },
-    { category: 'haushalt', pattern: /(papier|rolle|beutel|müll|muell|spül|spuel|wasch|putz|reiniger|schwamm|lappen|batterie|glühbirne|gluehbirne|kerze|katze|hund|futter|folie|serviette)/i },
+    { category: 'pflege', pattern: /(seife|shampoo|spülung|spuelung|dusch|badezusatz|badesalz|creme|lotion|deo|zahn|rasier|makeup|make-up|watte|taschentuch|taschentücher|pflaster|desinfektion|vitamin|tablette|apotheke|sonnencreme|tampon|binden|windel|kontaktlinse)/i },
+    { category: 'haushalt', pattern: /(papier|rolle|haushaltsrolle|beutel|müll|muell|spül|spuel|wasch|putz|reiniger|entkalker|scheuermilch|swiffer|kaffeefilter|schwamm|lappen|batterie|glühbirne|gluehbirne|kerze|katze|hund|futter|folie|klarsichtfolie|serviette)/i },
     { category: 'einrichtung', pattern: /(kissen|decke|bettwäsche|handtuch|vorhang|gardine|teppich|rahmen|lampe|spiegel|vase|pflanze|topf|erde|box|kiste|korb|bügel|werkzeug|schraube|dübel|kabel|stecker|klebeband|regal|stuhl|tisch|sofa)/i },
     { category: 'getraenke', pattern: /(saft|wasser|\btee\b|kräutertee|schwarztee|grüntee|kaffee|espresso|bier|wein|sekt|cola|limo|schorle|drink|sirup|kakao)/i },
     { category: 'milch-kaese', pattern: /(milch|käse|kaese|joghurt|jogurt|butter|quark|sahne|skyr|feta|mozzarella|\bei\b|\beier\b|pudding)/i },
@@ -641,8 +858,52 @@ const CATEGORY_KEYWORD_RULES: Array<{ category: ShoppingCategoryId; pattern: Reg
     { category: 'obst-gemuese', pattern: /(apfel|äpfel|banane|birne|beere|orange|zitrone|traube|melone|mango|kiwi|tomate|gurke|karotte|möhre|kartoffel|zwiebel|knoblauch|paprika|salat|spinat|brokkoli|kürbis|pilz|kräuter|avocado)/i },
     { category: 'snacks-suesses', pattern: /(schoko|chips|keks|cookie|popcorn|gummi|nuss|nüsse|nuesse|riegel|cracker|snack|bonbon|süß)/i },
     { category: 'getreide', pattern: /(nudel|pasta|spaghetti|reis|mehl|zucker|müsli|muesli|hafer|couscous|quinoa|linse|backpulver|hefe|gnocchi)/i },
-    { category: 'vorrat-konserven', pattern: /(soße|sosse|sauce|pesto|\böl\b|\boel\b|olivenöl|rapsöl|essig|ketchup|senf|mayo|brühe|bruehe|gewürz|gewuerz|salz|pfeffer|curry|zimt|honig|marmelade|konfitüre|dose|glas)/i },
+    { category: 'vorrat-konserven', pattern: /(soße|sosse|sauce|pesto|\böl\b|\boel\b|olivenöl|rapsöl|essig|ketchup|senf|mayo|brühe|bruehe|gewürz|gewuerz|salz|pfeffer|curry|zimt|honig|marmelade|konfitüre|kerne|saaten|körner|koerner|croutons|dressing|oliven|dose|glas)/i },
 ];
+
+function inferCategoryFromKeywords(text: string): ShoppingCategoryId | undefined {
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    for (const rule of CATEGORY_KEYWORD_RULES) {
+        if (rule.pattern.test(trimmed)) return rule.category;
+    }
+    return undefined;
+}
+
+/**
+ * Resolve the effective category for a stored list or pantry item:
+ * 1. Canonical category when `catalog_key` is a known catalog entry.
+ * 2. Preserves explicit non-'sonstiges' categories on custom items.
+ * 3. Smart catalog match (name/tokens/compounds) for legacy 'sonstiges' rows.
+ * 4. Keyword rule fallback.
+ * 5. 'sonstiges'.
+ */
+export function resolveEffectiveCategory(item: {
+    catalog_key?: string | null;
+    name: string;
+    category?: string | null;
+}): ShoppingCategoryId {
+    if (item.catalog_key) {
+        const direct = byKey.get(item.catalog_key);
+        if (direct) return direct.category;
+    }
+
+    if (
+        item.category &&
+        item.category !== 'sonstiges' &&
+        categoryById.has(item.category as ShoppingCategoryId)
+    ) {
+        return item.category as ShoppingCategoryId;
+    }
+
+    const matched = resolveCatalogMatch(item.catalog_key, item.name);
+    if (matched) return matched.category;
+
+    const keywordCat = inferCategoryFromKeywords(item.name);
+    if (keywordCat) return keywordCat;
+
+    return 'sonstiges';
+}
 
 /** Best-guess category for free-text custom items. */
 export function inferCategoryForText(
@@ -651,9 +912,11 @@ export function inferCategoryForText(
 ): ShoppingCategoryId {
     const trimmed = text.trim();
     if (trimmed) {
-        for (const rule of CATEGORY_KEYWORD_RULES) {
-            if (rule.pattern.test(trimmed)) return rule.category;
-        }
+        const matched = resolveCatalogMatch(null, trimmed);
+        if (matched && matched.category !== 'sonstiges') return matched.category;
+
+        const keywordCat = inferCategoryFromKeywords(trimmed);
+        if (keywordCat) return keywordCat;
     }
     if (template === 'haushalt') return 'haushalt';
     if (template === 'einrichtung') return 'einrichtung';
@@ -689,6 +952,10 @@ export function searchCatalog(
 
     const qFold = foldGerman(qRaw);
     const qSimple = foldGermanSimple(qRaw);
+    const tokens = tokenizeShoppingText(query);
+    const multiTokens = tokens.length >= 2
+        ? tokens.map(t => ({ raw: t.toLowerCase(), fold: foldGerman(t), simple: foldGermanSimple(t) }))
+        : [];
     const scored: { entry: CatalogItem; score: number }[] = [];
 
     for (const entry of SHOPPING_CATALOG) {
@@ -698,6 +965,21 @@ export function searchCatalog(
             for (const syn of entry.synonyms) {
                 const s = matchScore(syn, qRaw, qFold, qSimple);
                 if (s >= 0 && (best < 0 || s < best)) best = s;
+            }
+        }
+        // Multi-token fallback (e.g. "Seife/Duschgel" surfaces both Seife and Duschgel)
+        if (best < 0 && multiTokens.length > 0) {
+            for (const tk of multiTokens) {
+                const sName = matchScore(entry.name, tk.raw, tk.fold, tk.simple);
+                if (sName === 0 && (best < 0 || 3 < best)) best = 3;
+                else if (sName === 1 && (best < 0 || 4 < best)) best = 4;
+                if (entry.synonyms) {
+                    for (const syn of entry.synonyms) {
+                        const sSyn = matchScore(syn, tk.raw, tk.fold, tk.simple);
+                        if (sSyn === 0 && (best < 0 || 3 < best)) best = 3;
+                        else if (sSyn === 1 && (best < 0 || 4 < best)) best = 4;
+                    }
+                }
             }
         }
         if (best >= 0) scored.push({ entry, score: best });

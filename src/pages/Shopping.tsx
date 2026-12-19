@@ -357,7 +357,7 @@ function ListDetail({
                     {flatSortedItems.map(item => (
                         <ShoppingTile
                             key={item.id}
-                            icon={itemIcon(item.catalog_key, item.category)}
+                            icon={itemIcon(item.catalog_key, item.category, item.name)}
                             label={item.name}
                             sub={formatAmount(item)}
                             tone="open"
@@ -375,7 +375,7 @@ function ListDetail({
                         {recentPreview(boughtItems, openItems).map(item => (
                             <ShoppingTile
                                 key={item.catalog_key}
-                                icon={itemIcon(item.catalog_key, item.category)}
+                                icon={itemIcon(item.catalog_key, item.category, item.name)}
                                 label={item.name}
                                 tone="muted"
                                 onClick={() => handleReopen(item)}

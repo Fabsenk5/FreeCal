@@ -27,7 +27,7 @@ export function CategorySection({ categoryId, items, onBuy, busyId }: CategorySe
                 {items.map(item => (
                     <ShoppingTile
                         key={item.id}
-                        icon={itemIcon(item.catalog_key, item.category)}
+                        icon={itemIcon(item.catalog_key, item.category, item.name)}
                         label={item.name}
                         sub={formatAmount(item)}
                         tone="open"

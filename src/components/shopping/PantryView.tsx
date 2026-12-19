@@ -100,7 +100,7 @@ export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProp
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                         {items.map(item => {
-                            const Icon = itemIcon(item.catalog_key, item.category);
+                            const Icon = itemIcon(item.catalog_key, item.category, item.name);
                             const busy = busyId === `consume-${item.id}` || busyId === `move-${item.id}`;
                             return (
                                 <div key={item.id} className="rounded-xl bg-[#6FA795] p-2.5 text-white">

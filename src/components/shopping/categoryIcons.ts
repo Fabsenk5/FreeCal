@@ -4,6 +4,7 @@ import {
     Bacon,
     Banana,
     Bandage,
+    Bath,
     Battery,
     Bean,
     BedDouble,
@@ -49,6 +50,7 @@ import {
     IceCreamBowl,
     IceCreamCone,
     Lamp,
+    Leaf,
     LeafyGreen,
     Lightbulb,
     Lollipop,
@@ -60,6 +62,7 @@ import {
     MopSparkles,
     Nut,
     Package,
+    PaperBag,
     Pencil,
     PerfumeBottle,
     Pill,
@@ -70,6 +73,7 @@ import {
     Popcorn,
     Salad,
     Sandwich,
+    Scissors,
     Screw,
     Scroll,
     Shirt,
@@ -96,7 +100,8 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import {
-    getCatalogItem,
+    resolveCatalogMatch,
+    resolveEffectiveCategory,
     type ShoppingCategoryId,
     type ShoppingIconName,
 } from '@/data/shoppingCatalog';
@@ -107,6 +112,7 @@ export const ITEM_ICON_MAP: Record<ShoppingIconName, LucideIcon> = {
     Bacon,
     Banana,
     Bandage,
+    Bath,
     Battery,
     Bean,
     BedDouble,
@@ -152,6 +158,7 @@ export const ITEM_ICON_MAP: Record<ShoppingIconName, LucideIcon> = {
     IceCreamBowl,
     IceCreamCone,
     Lamp,
+    Leaf,
     LeafyGreen,
     Lightbulb,
     Lollipop,
@@ -163,6 +170,7 @@ export const ITEM_ICON_MAP: Record<ShoppingIconName, LucideIcon> = {
     MopSparkles,
     Nut,
     Package,
+    PaperBag,
     Pencil,
     PerfumeBottle,
     Pill,
@@ -173,6 +181,7 @@ export const ITEM_ICON_MAP: Record<ShoppingIconName, LucideIcon> = {
     Popcorn,
     Salad,
     Sandwich,
+    Scissors,
     Screw,
     Scroll,
     Shirt,
@@ -223,11 +232,56 @@ export function iconByName(name?: ShoppingIconName, fallbackCategory?: string): 
     return categoryIcon(fallbackCategory ?? 'sonstiges');
 }
 
-/** Resolve the unified per-item Lucide icon, falling back to its category icon. */
-export function itemIcon(catalogKey?: string | null, categoryId?: string): LucideIcon {
-    const entry = catalogKey ? getCatalogItem(catalogKey) : undefined;
-    if (entry?.icon && ITEM_ICON_MAP[entry.icon]) {
-        return ITEM_ICON_MAP[entry.icon];
+const KEYWORD_ICON_RULES: Array<{ pattern: RegExp; icon: ShoppingIconName }> = [
+    { pattern: /suppe/i, icon: 'Soup' },
+    { pattern: /kerze/i, icon: 'Flame' },
+    { pattern: /(folie|rolle)/i, icon: 'Scroll' },
+    { pattern: /(kerne|nuss|nüsse|nuesse)/i, icon: 'Nut' },
+    { pattern: /seife/i, icon: 'SoapDispenserDroplet' },
+    { pattern: /dusch/i, icon: 'ShowerHead' },
+    { pattern: /bad/i, icon: 'Bath' },
+    { pattern: /zahn/i, icon: 'Toothbrush' },
+    { pattern: /(reiniger|spray)/i, icon: 'SprayCan' },
+    { pattern: /beutel/i, icon: 'PaperBag' },
+    { pattern: /schere/i, icon: 'Scissors' },
+    { pattern: /(pflanze|blume)/i, icon: 'Flower2' },
+];
+
+function matchKeywordIcon(itemName?: string | null): ShoppingIconName | undefined {
+    const trimmed = itemName?.trim();
+    if (!trimmed) return undefined;
+    for (const rule of KEYWORD_ICON_RULES) {
+        if (rule.pattern.test(trimmed)) return rule.icon;
     }
-    return categoryIcon(categoryId ?? entry?.category ?? 'sonstiges');
+    return undefined;
+}
+
+/** True when the item resolves to a dedicated catalog or keyword icon (not just category fallback). */
+export function hasSpecificItemIcon(catalogKey?: string | null, itemName?: string | null): boolean {
+    const matched = resolveCatalogMatch(catalogKey, itemName);
+    if (matched?.icon && ITEM_ICON_MAP[matched.icon]) return true;
+    return matchKeywordIcon(itemName) !== undefined;
+}
+
+/** Resolve the unified per-item Lucide icon, matching key/name/tokens before falling back to category. */
+export function itemIcon(
+    catalogKey?: string | null,
+    categoryId?: string,
+    itemName?: string | null,
+): LucideIcon {
+    const matched = resolveCatalogMatch(catalogKey, itemName);
+    if (matched?.icon && ITEM_ICON_MAP[matched.icon]) {
+        return ITEM_ICON_MAP[matched.icon];
+    }
+    const kwIcon = matchKeywordIcon(itemName);
+    if (kwIcon && ITEM_ICON_MAP[kwIcon]) {
+        return ITEM_ICON_MAP[kwIcon];
+    }
+    return categoryIcon(
+        resolveEffectiveCategory({
+            catalog_key: catalogKey,
+            name: itemName ?? '',
+            category: categoryId,
+        }),
+    );
 }
