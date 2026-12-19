@@ -36,9 +36,10 @@ export function useEvents(opts?: FetchEventsOptions) {
     queryFn: async (): Promise<EventWithAttendees[]> => {
       try {
         return await fetchEvents(userId!, opts);
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Unknown error';
         console.error('Error fetching events:', err);
-        toast.error(`Sync Error: ${err.message}`, {
+        toast.error(`Sync Error: ${message}`, {
           description: 'Using cached/offline data if available.',
           duration: 5000,
         });

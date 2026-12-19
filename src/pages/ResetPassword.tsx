@@ -59,10 +59,10 @@ export default function ResetPassword() {
 
             toast.success('Password reset successfully');
             navigate('/login');
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Reset password error:', error);
             toast.error('Error', {
-                description: error.message || 'Failed to reset password',
+                description: error instanceof Error ? error.message : 'Failed to reset password',
             });
         } finally {
             setLoading(false);

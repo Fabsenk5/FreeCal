@@ -109,7 +109,7 @@ export function Profile() {
     const isIOSDevice = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     setIsIOS(isIOSDevice);
     setIsStandalone(
-      ('standalone' in window.navigator && (window.navigator as any).standalone === true) ||
+      ('standalone' in window.navigator && (window.navigator as Navigator & { standalone?: boolean }).standalone === true) ||
       window.matchMedia('(display-mode: standalone)').matches
     );
   }, []);
@@ -184,9 +184,9 @@ export function Profile() {
       setSearchEmail('');
       setAddDialogOpen(false);
       refreshRelationships();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Add relationship error:', err);
-      toast.error(`Error: ${err.message}`, {
+      toast.error(`Error: ${err instanceof Error ? err.message : 'Unknown error'}`, {
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });
@@ -204,9 +204,9 @@ export function Profile() {
       });
 
       refreshRelationships();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Remove relationship error:', err);
-      toast.error(`Error: ${err.message}`, {
+      toast.error(`Error: ${err instanceof Error ? err.message : 'Unknown error'}`, {
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });

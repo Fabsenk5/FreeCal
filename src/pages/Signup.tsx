@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-// import { supabase } from '@/lib/supabase'; // Removed
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Calendar, AlertCircle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { useAuth } from '@/contexts/AuthContext';
 
 
 
@@ -18,6 +17,7 @@ export function Signup() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const { signUp } = useAuth();
 
   // Handle email input change
   const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -49,32 +49,18 @@ export function Signup() {
     setLoading(true);
 
     try {
-      const { api } = await import('@/lib/api'); // Dynamic import to avoid cycles if any, or just import at top (better)
+      await signUp(email.trim(), password, displayName.trim());
 
-      // Use custom API for registration
-      await api.post('/auth/register', {
-        email,
-        password,
-        displayName
-      });
-
-      // Notify admin of new user (Backend logic should handle this usually, but retaining frontend call structure for now if needed)
-      // await notifyAdminNewUser(email, displayName); // TODO: Move to backend
-
-      toast.success('Account created successfully!', {
-        description: 'You can now log in.',
-      });
-
-      // Redirect to login
+      // Redirect to login (pending-approval / email confirmation flow)
       setTimeout(() => {
         navigate('/login', { replace: true });
       }, 500);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Signup error:', err);
-      const msg = err.response?.data?.message || err.message;
+      const msg = err instanceof Error ? err.message : '';
 
-      if (msg?.includes('already exists')) {
+      if (msg.toLowerCase().includes('already registered') || msg.toLowerCase().includes('already exists')) {
         setError('An account with this email already exists. Please sign in instead.');
       } else {
         setError(msg || 'Failed to create account. Please try again.');

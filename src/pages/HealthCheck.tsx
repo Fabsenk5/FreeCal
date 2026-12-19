@@ -17,8 +17,8 @@ export function HealthCheck() {
       const { data, error } = await supabase.from('profiles').select('id').limit(1);
       if (error) throw error;
       testResults.push(`✅ Supabase connected successfully`);
-    } catch (err: any) {
-      testResults.push(`❌ Supabase connection error: ${err.message || 'Unknown error'}`);
+    } catch (err: unknown) {
+      testResults.push(`❌ Supabase connection error: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
 
     // Test 2: Check Auth Service
@@ -30,8 +30,8 @@ export function HealthCheck() {
         ? `✅ Auth service: Logged in as ${data.session.user.email}`
         : `✅ Auth service reachable (not logged in)`
       );
-    } catch (err: any) {
-      testResults.push(`❌ Auth service error: ${err.message}`);
+    } catch (err: unknown) {
+      testResults.push(`❌ Auth service error: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
 
     setResults(testResults);

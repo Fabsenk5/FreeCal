@@ -46,14 +46,15 @@ describe('E2E Database Tests - Events Schema', () => {
   });
 
   it('should verify events table has all required columns', async () => {
-    // Query schema information
-    const { data, error } = await supabase.rpc('get_column_names', {
+    // Query schema information; fall back to a simple select if RPC is unavailable
+    const rpcResult = await supabase.rpc('get_column_names', {
       table_name: 'events',
       schema_name: 'public',
-    }).catch(() => {
-      // Fallback: just verify we can query events table
-      return supabase.from('events').select('*').limit(1);
     });
+
+    const { error } = rpcResult.error
+      ? await supabase.from('events').select('*').limit(1)
+      : rpcResult;
 
     // If we can query the table, schema exists
     expect(error).toBeNull();
@@ -177,7 +178,7 @@ describe('E2E Database Tests - Events Schema', () => {
     expect(error).toBeNull();
     expect(data?.alerts).toBeDefined();
     expect(Array.isArray(data?.alerts)).toBe(true);
-    expect((data?.alerts as any)?.[0]?.minutes).toBe(15);
+    expect((data?.alerts as Array<{ minutes?: number }> | null)?.[0]?.minutes).toBe(15);
     
     if (data?.id) testEventIds.push(data.id);
   });
@@ -207,7 +208,7 @@ describe('E2E Database Tests - Events Schema', () => {
     expect(error).toBeNull();
     expect(data?.attendees).toBeDefined();
     expect(Array.isArray(data?.attendees)).toBe(true);
-    expect((data?.attendees as any)?.[0]?.email).toBe('john@example.com');
+    expect((data?.attendees as Array<{ email?: string }> | null)?.[0]?.email).toBe('john@example.com');
     
     if (data?.id) testEventIds.push(data.id);
   });
@@ -238,7 +239,7 @@ describe('E2E Database Tests - Events Schema', () => {
 
     expect(error).toBeNull();
     expect(data?.structured_metadata).toBeDefined();
-    expect((data?.structured_metadata as any)?.original_calendar).toBe('iOS Calendar');
+    expect((data?.structured_metadata as Record<string, unknown> | null)?.original_calendar).toBe('iOS Calendar');
     
     if (data?.id) testEventIds.push(data.id);
   });
@@ -426,8 +427,7 @@ describe('E2E Database Tests - Events Schema', () => {
       .from('events')
       .select('*')
       .eq('id', insertedEvent!.id)
-      .single()
-      .catch(() => ({ data: null }));
+      .maybeSingle();
 
     expect(deletedEvent).toBeNull();
   });

@@ -59,9 +59,9 @@ export function AdminPanel() {
     try {
       const data = await getAllUsers();
 
-      setPendingUsers(data.filter((u: any) => u.approval_status === 'pending'));
-      setApprovedUsers(data.filter((u: any) => u.approval_status === 'approved'));
-      setRejectedUsers(data.filter((u: any) => u.approval_status === 'rejected'));
+      setPendingUsers(data.filter((u) => u.approval_status === 'pending'));
+      setApprovedUsers(data.filter((u) => u.approval_status === 'approved'));
+      setRejectedUsers(data.filter((u) => u.approval_status === 'rejected'));
     } catch (error) {
       console.error('Error fetching users:', error);
       toast.error('Failed to load users');
@@ -107,9 +107,9 @@ export function AdminPanel() {
       if (actionDialog.action !== 'password_reset') {
         await fetchUsers();
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error updating user:', error);
-      toast.error(error.message || 'Failed to update user');
+      toast.error(error instanceof Error ? error.message : 'Failed to update user');
     } finally {
       setProcessing(false);
       setActionDialog({ open: false, userId: null, userName: '', action: null });

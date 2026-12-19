@@ -60,11 +60,11 @@ export interface Event {
     location: string | null;
     url: string | null;
     is_tentative: boolean;
-    alerts: Record<string, any>[] | null;
+    alerts: Record<string, unknown>[] | null;
     travel_time: string | null;
     original_calendar_id: string | null;
     attendees: string[] | null;
-    structured_metadata: Record<string, any> | null;
+    structured_metadata: Record<string, unknown> | null;
     created_at: string;
     updated_at: string;
 }
@@ -79,7 +79,7 @@ export interface EventAttendeeDetail {
 }
 
 export interface EventWithAttendees extends Event {
-    attendees: any[];
+    attendees: string[];
     attendees_details?: EventAttendeeDetail[];
     viewers?: string[];
     creator_name?: string;
@@ -150,10 +150,59 @@ export interface TravelLocation {
     withRelationshipName?: string | null;
 }
 
+export interface RelationshipWithProfile extends Relationship {
+    profile: Profile | null;
+}
+
+export interface FeatureWish {
+    id: string;
+    title: string;
+    status: 'pending' | 'completed';
+    created_at: string;
+    created_by: string | null;
+}
+
+export interface EventMutationInput {
+    title?: string;
+    description?: string | null;
+    start_time?: string;
+    end_time?: string;
+    is_all_day?: boolean;
+    color?: string;
+    recurrence_rule?: string | null;
+    recurrence_type?: 'none' | 'daily' | 'weekly' | 'monthly' | 'custom';
+    recurrence_days?: string[] | null;
+    recurrence_interval?: number | null;
+    recurrence_end_date?: string | null;
+    recurrence_exceptions?: string[] | null;
+    imported_from_device?: boolean;
+    location?: string | null;
+    url?: string | null;
+    is_tentative?: boolean;
+    alerts?: Record<string, unknown>[] | null;
+    travel_time?: string | number | null;
+    original_calendar_id?: string | null;
+    structured_metadata?: Record<string, unknown> | null;
+    attendees?: string[];
+    viewers?: string[];
+}
+
+export interface TravelLocationInput {
+    name?: string;
+    latitude?: string | number;
+    longitude?: string | number;
+    country?: string | null;
+    city?: string | null;
+    visitedDate?: string | null;
+    withRelationshipId?: string | null;
+    isWishlist?: boolean;
+    notes?: string | null;
+}
+
 // ============================================================
 // HELPER: Throw on Supabase error
 // ============================================================
-function throwOnError<T>(result: { data: T | null; error: any }): T {
+function throwOnError<T>(result: { data: T | null; error: { message?: string } | null }): T {
     if (result.error) {
         console.error('[Supabase Error]', result.error);
         throw new Error(result.error.message || 'Database error');
@@ -258,7 +307,7 @@ export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Pr
     });
 }
 
-export async function createEvent(userId: string, eventData: any): Promise<EventWithAttendees> {
+export async function createEvent(userId: string, eventData: EventMutationInput): Promise<EventWithAttendees> {
     const attendees: string[] = eventData.attendees || [];
     const viewers: string[] = eventData.viewers || [];
 
@@ -352,7 +401,7 @@ export function computeParticipantDiff(existingUserIds: string[], desiredUserIds
     };
 }
 
-export async function updateEvent(eventId: string, userId: string, eventData: any): Promise<EventWithAttendees> {
+export async function updateEvent(eventId: string, userId: string, eventData: EventMutationInput): Promise<EventWithAttendees> {
     // Verify ownership via RLS (will fail if not owner)
     const { data: updatedEvent, error } = await supabase
         .from('events')
@@ -593,7 +642,7 @@ export async function respondToInvite(eventId: string, userId: string, status: '
 // RELATIONSHIPS API
 // ============================================================
 
-export async function fetchRelationships(userId: string, status?: string): Promise<any[]> {
+export async function fetchRelationships(userId: string, status?: string): Promise<RelationshipWithProfile[]> {
     let query = supabase.from('relationships').select('*');
 
     if (status) {
@@ -629,7 +678,7 @@ export async function fetchRelationships(userId: string, status?: string): Promi
     });
 }
 
-export async function createRelationship(userId: string, email: string): Promise<any> {
+export async function createRelationship(userId: string, email: string): Promise<Relationship> {
     // Find user by email
     const { data: targetUser, error: findError } = await supabase
         .from('profiles')
@@ -674,7 +723,7 @@ export async function createRelationship(userId: string, email: string): Promise
     return newRel;
 }
 
-export async function updateRelationship(relationshipId: string, status: string): Promise<any> {
+export async function updateRelationship(relationshipId: string, status: string): Promise<Relationship> {
     // Fetch the relationship first to know who to notify
     const { data: existing } = await supabase
         .from('relationships')
@@ -790,7 +839,7 @@ export async function adminDeleteUser(userId: string): Promise<void> {
 // FEATURE WISHLIST API
 // ============================================================
 
-export async function fetchFeatureWishes(): Promise<any[]> {
+export async function fetchFeatureWishes(): Promise<FeatureWish[]> {
     const { data, error } = await supabase
         .from('feature_wishes')
         .select('*')
@@ -800,7 +849,7 @@ export async function fetchFeatureWishes(): Promise<any[]> {
     return data || [];
 }
 
-export async function createFeatureWish(title: string, userId: string): Promise<any> {
+export async function createFeatureWish(title: string, userId: string): Promise<FeatureWish> {
     const { data, error } = await supabase
         .from('feature_wishes')
         .insert({ title, status: 'pending', created_by: userId })
@@ -811,7 +860,7 @@ export async function createFeatureWish(title: string, userId: string): Promise<
     return data;
 }
 
-export async function updateFeatureWishStatus(wishId: string, status: string): Promise<any> {
+export async function updateFeatureWishStatus(wishId: string, status: string): Promise<FeatureWish> {
     const { data, error } = await supabase
         .from('feature_wishes')
         .update({ status })
@@ -879,7 +928,7 @@ export async function fetchTravelLocations(userId: string): Promise<TravelLocati
     }));
 }
 
-export async function createTravelLocation(userId: string, data: any): Promise<any> {
+export async function createTravelLocation(userId: string, data: TravelLocationInput): Promise<Record<string, unknown>> {
     const { data: newLoc, error } = await supabase
         .from('travel_locations')
         .insert({
@@ -901,8 +950,8 @@ export async function createTravelLocation(userId: string, data: any): Promise<a
     return newLoc;
 }
 
-export async function updateTravelLocation(locationId: string, data: any): Promise<any> {
-    const updateData: any = {};
+export async function updateTravelLocation(locationId: string, data: TravelLocationInput): Promise<Record<string, unknown>> {
+    const updateData: Record<string, string | boolean | null> = {};
     if (data.name !== undefined) updateData.name = data.name;
     if (data.latitude !== undefined) updateData.latitude = String(data.latitude);
     if (data.longitude !== undefined) updateData.longitude = String(data.longitude);
@@ -2232,7 +2281,7 @@ export const api = {
         if (!res.ok) throw new Error(`API error: ${res.statusText}`);
         return res.json();
     },
-    post: async (url: string, data?: any) => {
+    post: async (url: string, data?: unknown) => {
         const res = await fetch(`${getApiUrl()}/api${url}`, { 
             method: 'POST',
             headers: await getHeaders(),
@@ -2245,7 +2294,7 @@ export const api = {
         }
         return res.json();
     },
-    put: async (url: string, data?: any) => {
+    put: async (url: string, data?: unknown) => {
         const res = await fetch(`${getApiUrl()}/api${url}`, { 
             method: 'PUT',
             headers: await getHeaders(),

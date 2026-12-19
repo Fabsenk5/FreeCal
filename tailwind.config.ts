@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import { fontFamily } from 'tailwindcss/defaultTheme';
+import tailwindcssAnimate from 'tailwindcss-animate';
 
 /**
  * Tailwind CSS Configuration
@@ -258,68 +259,13 @@ const config: Config = {
   },
   
   // Plugin configurations
-  plugins: [
-    require('@tailwindcss/typography')({
-      className: 'prose',
-      target: 'modern',
-      cssExtend: {
-        'h1, h2, h3, h4, h5, h6': {
-          fontWeight: '700',
-          lineHeight: '1.2',
-          marginTop: '1.5em',
-          marginBottom: '0.5em',
-        },
-        'p, ul, ol, blockquote, pre, hr, table, iframe': {
-          marginTop: '1.25em',
-          marginBottom: '1.25em',
-        },
-        'a': {
-          textDecoration: 'underline',
-          textUnderlineOffset: '0.2em',
-          textDecorationThickness: '1px',
-          transition: 'all 0.2s ease',
-        },
-        'a:hover': {
-          textDecorationThickness: '2px',
-        },
-        'code::before, code::after': {
-          content: 'none',
-        },
-        'code': {
-          fontWeight: '500',
-          padding: '0.2em 0.4em',
-          borderRadius: '0.25rem',
-        },
-      },
-    }),
-    require('@tailwindcss/forms')({
-      strategy: 'class',
-    }),
-    require('@tailwindcss/aspect-ratio'),
-    require('@tailwindcss/line-clamp'),
-    require('tailwindcss-animate'),
-    
-    // Custom plugins can be added here
-    function ({ addVariant }) {
-      // Add a 'not-last' variant
-      addVariant('not-last', '&:not(:last-child)');
-      // Add a 'hocus' variant for hover and focus states
-      addVariant('hocus', ['&:hover', '&:focus']);
-      // Add a 'supports-grid' variant
-      addVariant('supports-grid', '@supports (display: grid)');
-    },
-  ],
-  
+  plugins: [tailwindcssAnimate],
+
   // Future features to enable by default
   future: {
     hoverOnlyWhenSupported: true,
     respectDefaultRingColorOpacity: true,
     disableColorOpacityUtilitiesByDefault: true,
-  },
-  
-  // Experimental features
-  experimental: {
-    optimizeUniversalDefaults: true,
   },
 };
 

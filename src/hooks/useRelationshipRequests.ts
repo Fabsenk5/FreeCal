@@ -19,15 +19,16 @@ export function useRelationshipRequests() {
         const data = await fetchRelationshipsApi(userId!, 'pending');
 
         // Filter for those where I am the RECEIVER
-        const requests = data.filter((rel: any) => rel.related_user_id === userId);
+        const requests = data.filter((rel) => rel.related_user_id === userId);
 
-        return requests.map((req: any) => ({
+        return requests.map((req) => ({
           ...req,
           sender_profile: req.profile,
         }));
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Unknown error';
         console.error('Error fetching pending requests:', err);
-        toast.error(`Error: ${err.message}`, {
+        toast.error(`Error: ${message}`, {
           description: 'Copy this error and paste in chat for help',
           duration: 10000,
         });
@@ -50,9 +51,10 @@ export function useRelationshipRequests() {
         queryClient.invalidateQueries({ queryKey: ['relationships'] }),
       ]);
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
       console.error('Error accepting request:', err);
-      toast.error(`Error: ${err.message}`, {
+      toast.error(`Error: ${message}`, {
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });
@@ -68,9 +70,10 @@ export function useRelationshipRequests() {
       });
       await queryClient.invalidateQueries({ queryKey: ['relationship-requests'] });
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
       console.error('Error rejecting request:', err);
-      toast.error(`Error: ${err.message}`, {
+      toast.error(`Error: ${message}`, {
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });

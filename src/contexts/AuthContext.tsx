@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .eq('id', userId)
         .single();
         
-      const timeoutPromise = new Promise<any>((_, reject) => 
+      const timeoutPromise = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('fetchProfile timed out')), 5000)
       );
 
@@ -235,7 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .select()
       .single();
 
-    const timeoutPromise = new Promise<any>((_, reject) => 
+    const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Profile update timed out. Please try again.')), 8000)
     );
 
@@ -252,7 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const updatePassword = useCallback(async (password: string) => {
     const updatePromise = supabase.auth.updateUser({ password });
     
-    const timeoutPromise = new Promise<any>((_, reject) => 
+    const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Password update timed out. Please try again.')), 8000)
     );
 

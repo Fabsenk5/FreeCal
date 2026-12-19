@@ -28,10 +28,10 @@ export default function ForgotPassword() {
             toast.success('Reset link sent', {
                 description: 'Check your email for the password reset link.',
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Forgot password error:', error);
             toast.error('Error', {
-                description: error.message || 'Something went wrong',
+                description: error instanceof Error ? error.message : 'Something went wrong',
             });
         } finally {
             setLoading(false);

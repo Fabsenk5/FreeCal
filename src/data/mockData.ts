@@ -30,6 +30,7 @@ export interface CalendarEvent {
   isTentative?: boolean;
   travelTime?: number;
   isValentineEvent?: boolean; // Special Valentine's Day event flag
+  isBirthdayEvent?: boolean; // Special Birthday event flag
 }
 
 export const MOCK_USERS: User[] = [

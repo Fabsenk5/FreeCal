@@ -36,9 +36,9 @@ export function PendingRequestsSection() {
     try {
       const data = await fetchRelationshipsApi(user.id, 'pending');
 
-      const requests = data.filter((rel: any) => rel.user_id === user.id);
+      const requests = data.filter((rel) => rel.user_id === user.id);
 
-      const requestsWithProfiles = requests.map((req: any) => ({
+      const requestsWithProfiles = requests.map((req) => ({
         id: req.id,
         related_user_id: req.related_user_id,
         status: req.status,
@@ -81,9 +81,10 @@ export function PendingRequestsSection() {
       });
 
       fetchSentRequests();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error cancelling request:', err);
-      toast.error(`Error: ${err.message}`, {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      toast.error(`Error: ${message}`, {
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });

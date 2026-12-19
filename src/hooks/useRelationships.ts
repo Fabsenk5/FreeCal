@@ -17,9 +17,10 @@ export function useRelationships() {
     queryFn: async (): Promise<RelationshipWithProfile[]> => {
       try {
         return await fetchRelationshipsApi(userId!, 'accepted');
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Unknown error';
         console.error('Error fetching relationships:', err);
-        toast.error(`Error: ${err.message}`, {
+        toast.error(`Error: ${message}`, {
           description: 'Copy this error and paste in chat for help',
           duration: 10000,
         });

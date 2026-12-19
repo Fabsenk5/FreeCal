@@ -93,7 +93,7 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
     }
 
     // Extract title - support multi-line titles but exclude location lines
-    let titleLines: string[] = [];
+    const titleLines: string[] = [];
     let titleStartIndex = -1;
     let titleEndIndex = -1;
     
@@ -105,7 +105,7 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
       /^(Dezember|December|Januar|January|Februar|February|März|March|April|Mai|May|Juni|June|Juli|July|August|September|Oktober|October|November)\b/i, // Month names
       /^(Bearbeiten|Edit|Kalender|Calendar|Hinweis|Notes|Note|Notizen|Ort|Location|URL)$/i, // UI field labels (exact match)
       /^(Privat|Private|Work|Arbeit|Ohne|None)$/i, // Calendar names
-      /^[📅🔔⏰]+$/, // Emoji icons
+      /^[📅🔔⏰]+$/u, // Emoji icons
       /^\d{1,2}%$/, // Battery percentage
       /^(von|bis|from|to|am)$/i, // Prepositions alone
       /^(Ereignis löschen|Delete Event|Abbrechen|Cancel|Kalenderabo beenden|Mehr anzeigen)$/i, // Action buttons
@@ -129,6 +129,7 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
       
       // Check if we've hit the date/time line (including multi-day "von...bis" pattern)
       if (line.match(/^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i) ||
+          line.match(/^(Mo|Di|Mi|Do|Fr|Sa|So|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\.?\s+\d/i) ||
           line.match(/^von\s+\d{1,2}:\d{2}/i) || // Multi-day pattern: "von 19:00 Mo..."
           line.match(/^\d{1,2}\.\s*(Jan|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)/i) ||
           line.match(/^\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/) || // Time range
@@ -231,12 +232,12 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
       console.log('Extracted times - start:', startTime, 'end:', endTime);
     }
 
-    // Parse German date format: "Mi. 17. Dez. 2025" or "28. Nov. 2025"
-    const germanDatePattern = /(\w+\.)?\s*(\d{1,2})\.\s*(\w{3})\.\s*(\d{4})/gi;
+    // Parse German date format: "Mi. 17. Dez. 2025", "28. Nov. 2025", or "15 Dec. 2025"
+    const germanDatePattern = /([a-zA-ZäöüÄÖÜ]+\.)?\s*(\d{1,2})\.?\s*([a-zA-ZäöüÄÖÜ]{3})\.?\s*(\d{4})/gi;
     const dateMatches = [...text.matchAll(germanDatePattern)];
 
     // Parse English date format: "Dec 17, 2025" or "17/12/2025"
-    const englishDatePattern = /(\d{1,2})[\./\-](\d{1,2})[\./\-](\d{4})/g;
+    const englishDatePattern = /(\d{1,2})[./-](\d{1,2})[./-](\d{4})/g;
     const englishMatches = [...text.matchAll(englishDatePattern)];
 
     // The rest of the original code continues here unchanged
@@ -244,11 +245,11 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
     let endDate = '';
 
     if (dateMatches.length > 0) {
-      // German format
+      // German format (+ English 3-letter month aliases that differ)
       const germanMonths: Record<string, string> = {
         'jan': '01', 'feb': '02', 'mär': '03', 'mar': '03', 'apr': '04',
-        'mai': '05', 'jun': '06', 'jul': '07', 'aug': '08',
-        'sep': '09', 'okt': '10', 'nov': '11', 'dez': '12'
+        'mai': '05', 'may': '05', 'jun': '06', 'jul': '07', 'aug': '08',
+        'sep': '09', 'okt': '10', 'oct': '10', 'nov': '11', 'dez': '12', 'dec': '12'
       };
 
       const parseGermanDate = (day: string, month: string, year: string): string => {
@@ -314,8 +315,8 @@ export function parseCalendarOCR(ocrText: string): OCREventData | null {
                        text.includes('Tentative') ||
                        text.includes('vielleicht');
 
-    // Validate we have at least title and date
-    if (!title && !startDate) {
+    // Validate we have at least a parseable date
+    if (!startDate) {
       return null;
     }
 
