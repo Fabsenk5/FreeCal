@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -29,7 +29,6 @@ interface CreateEventProps {
 export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEventProps) {
   const { user, profile } = useAuth();
   const { relationships, loading: relLoading } = useRelationships();
-  const { events } = useEvents();
 
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventColor, setEventColor] = useState<string>(profile?.calendar_color || 'hsl(217, 91%, 60%)');
@@ -39,6 +38,16 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
   const [title, setTitle] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const conflictRange = useMemo(() => {
+    const base = startDate ? new Date(`${startDate}T00:00:00`) : (initialDate || new Date());
+    const startMs = Number.isNaN(base.getTime()) ? Date.now() : base.getTime();
+    const rangeStart = new Date(startMs - (startDate ? 1 : 7) * 86_400_000);
+    const endBase = endDate ? new Date(`${endDate}T23:59:59`) : new Date(startMs);
+    const endMs = Number.isNaN(endBase.getTime()) ? startMs : endBase.getTime();
+    const rangeEnd = new Date(endMs + (endDate ? 1 : 7) * 86_400_000);
+    return { rangeStart, rangeEnd };
+  }, [startDate, endDate, initialDate]);
+  const { events } = useEvents(conflictRange);
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [isAllDay, setIsAllDay] = useState(false);

@@ -2,13 +2,18 @@ import { useMemo, useState } from 'react';
 import { ArrowUpDown, Pencil, Plus, Search, Share2, ShoppingCart, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-    buyShoppingItem,
     deleteShoppingList,
-    reopenShoppingItem,
     type ShoppingItem,
     type ShoppingListSummary,
 } from '@/lib/api';
-import { usePantry, useShoppingItems, useShoppingLists } from '@/hooks/useShopping';
+import {
+    useBuyShoppingItem,
+    usePantry,
+    useReopenShoppingItem,
+    useShoppingItems,
+    useShoppingLists,
+    useShoppingRealtime,
+} from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { Button } from '@/components/ui/button';
@@ -45,6 +50,7 @@ type Segment = 'lists' | 'pantry';
  */
 export function Shopping() {
     const { user } = useAuth();
+    const { syncStatus } = useShoppingRealtime(user?.id);
     const { lists, loading: listsLoading, refreshLists } = useShoppingLists();
     const [segment, setSegment] = useState<Segment>('lists');
     const [selectedListId, setSelectedListId] = useState<string | null>(null);
@@ -87,12 +93,28 @@ export function Shopping() {
                 showBack={!!selectedList}
                 onBack={() => setSelectedListId(null)}
                 rightAction={
-                    segment === 'lists' && !selectedList ? (
-                        <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => setShowCreate(true)}>
-                            <Plus className="mr-1 h-3.5 w-3.5" />
-                            Neu
-                        </Button>
-                    ) : undefined
+                    <div className="flex items-center gap-2">
+                        {syncStatus !== 'connecting' && (
+                            <span
+                                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                                title={syncStatus === 'live' ? 'Echtzeit-Synchronisation aktiv' : 'Fallback-Polling alle 15s'}
+                            >
+                                <span
+                                    className={cn(
+                                        'h-1.5 w-1.5 rounded-full',
+                                        syncStatus === 'live' ? 'bg-emerald-500' : 'bg-amber-500',
+                                    )}
+                                />
+                                {syncStatus === 'live' ? 'Live' : 'Sync'}
+                            </span>
+                        )}
+                        {segment === 'lists' && !selectedList && (
+                            <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => setShowCreate(true)}>
+                                <Plus className="mr-1 h-3.5 w-3.5" />
+                                Neu
+                            </Button>
+                        )}
+                    </div>
                 }
             />
 
@@ -215,9 +237,11 @@ function ListDetail({
     onDelete: () => void;
 }) {
     const { openItems, boughtItems, loading, refreshItems } = useShoppingItems(list.id);
+    const buyMutation = useBuyShoppingItem(list);
+    const reopenMutation = useReopenShoppingItem(list.id);
     const [showSearch, setShowSearch] = useState(false);
-    const [buyingId, setBuyingId] = useState<string | null>(null);
     const [sortByCategory, setSortByCategory] = useState(true);
+    const buyingId = buyMutation.isPending ? (buyMutation.variables?.id ?? null) : null;
 
     const grouped = useMemo(() => {
         const map = new Map<string, ShoppingItem[]>();
@@ -232,29 +256,12 @@ function ListDetail({
         return [...map.entries()];
     }, [openItems, sortByCategory]);
 
-    const handleBuy = async (item: ShoppingItem) => {
-        setBuyingId(item.id);
-        try {
-            await buyShoppingItem(item, list);
-            toast.success(
-                list.track_to_pantry ? `${item.name} → Vorrat Zuhause` : `${item.name} abgehakt`,
-            );
-            refreshItems();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Abhaken fehlgeschlagen');
-        } finally {
-            setBuyingId(null);
-        }
+    const handleBuy = (item: ShoppingItem) => {
+        buyMutation.mutate(item);
     };
 
-    const handleReopen = async (item: ShoppingItem) => {
-        try {
-            await reopenShoppingItem(item.id);
-            toast.success(`${item.name} zurück auf der Liste`);
-            refreshItems();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Fehlgeschlagen');
-        }
+    const handleReopen = (item: ShoppingItem) => {
+        reopenMutation.mutate(item);
     };
 
     return (

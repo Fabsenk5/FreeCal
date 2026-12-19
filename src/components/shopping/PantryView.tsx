@@ -2,12 +2,11 @@ import { useMemo, useState } from 'react';
 import { Home, Loader2, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-    consumePantryItem,
     movePantryToList,
-    updatePantryItem,
     type PantryItem,
     type ShoppingListSummary,
 } from '@/lib/api';
+import { usePantryMutations } from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
 import { categoryLabel } from '@/data/shoppingCatalog';
 import { categoryIcon } from './categoryIcons';
@@ -28,6 +27,7 @@ function formatQty(quantity: number): string {
 
 export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProps) {
     const { user } = useAuth();
+    const { consumeMutation, incrementMutation } = usePantryMutations();
     const [busyId, setBusyId] = useState<string | null>(null);
 
     const grouped = useMemo(() => {
@@ -54,17 +54,13 @@ export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProp
     };
 
     const handleConsumeOne = (item: PantryItem) =>
-        run(`consume-${item.id}`, () => consumePantryItem(item, 1), `Verbraucht: ${item.name}`);
+        consumeMutation.mutate({ item, amount: 1 });
 
     const handleRemoveAll = (item: PantryItem) =>
-        run(`consume-${item.id}`, () => consumePantryItem(item), `${item.name} aufgebraucht`);
+        consumeMutation.mutate({ item });
 
     const handleIncrement = (item: PantryItem) =>
-        run(
-            `consume-${item.id}`,
-            () => updatePantryItem(item.id, { quantity: Number(item.quantity) + 1 }),
-            `${item.name} +1`,
-        );
+        incrementMutation.mutate(item);
 
     const handleMoveToList = (item: PantryItem, listId: string) => {
         if (!user) return;

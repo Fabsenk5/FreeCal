@@ -28,7 +28,13 @@ interface TimeSlot {
 }
 
 export function FreeTimeFinderV2() {
-    const { events: rawEvents, loading: eventsLoading } = useEvents();
+    const [startDate, setStartDate] = useState<Date>(() => {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d;
+    });
+    const rangeEnd = useMemo(() => addDays(startDate, 14), [startDate]);
+    const { events: rawEvents, loading: eventsLoading } = useEvents({ rangeStart: startDate, rangeEnd });
     // Inject special events (birthday/valentine) — same pattern as CalendarView
     const valentineEvents = useValentineEvent(rawEvents);
     const eventsWithSpecials = useBirthdayEvent(valentineEvents);
@@ -45,11 +51,6 @@ export function FreeTimeFinderV2() {
     const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
     const [selectedDay, setSelectedDay] = useState<DayAvailability | null>(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [startDate, setStartDate] = useState<Date>(() => {
-        const d = new Date();
-        d.setHours(0, 0, 0, 0);
-        return d;
-    });
 
     // Configurable thresholds (could be moved to settings later)
     const HIGH_AVAILABILITY_THRESHOLD = 8; // Hours

@@ -11,9 +11,11 @@ vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co');
 vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-anon-key');
 
 let computeParticipantDiff: (typeof import('./api'))['computeParticipantDiff'];
+let selectPreviewPathsPerBoard: (typeof import('./api'))['selectPreviewPathsPerBoard'];
+let isMissingRpcError: (typeof import('./api'))['isMissingRpcError'];
 
 beforeAll(async () => {
-    ({ computeParticipantDiff } = await import('./api'));
+    ({ computeParticipantDiff, selectPreviewPathsPerBoard, isMissingRpcError } = await import('./api'));
 });
 
 describe('computeParticipantDiff', () => {
@@ -69,5 +71,38 @@ describe('computeParticipantDiff', () => {
         expect(diff.toInsert).toEqual(['b']);
         expect(diff.toDelete).toEqual([]);
         expect(diff.toKeep).toEqual(['a']);
+    });
+});
+
+describe('selectPreviewPathsPerBoard', () => {
+    it('returns at most limit preview paths per board', () => {
+        const items = [
+            { board_id: 'b1', preview_path: 'b1/1.webp' },
+            { board_id: 'b1', preview_path: 'b1/2.webp' },
+            { board_id: 'b1', preview_path: 'b1/3.webp' },
+            { board_id: 'b1', preview_path: 'b1/4.webp' },
+            { board_id: 'b1', preview_path: 'b1/5.webp' },
+            { board_id: 'b2', preview_path: 'b2/1.webp' },
+            { board_id: 'b2', preview_path: '' },
+            { board_id: 'b2', preview_path: 'b2/2.webp' },
+        ];
+        expect(selectPreviewPathsPerBoard(items, 4)).toEqual([
+            'b1/1.webp',
+            'b1/2.webp',
+            'b1/3.webp',
+            'b1/4.webp',
+            'b2/1.webp',
+            'b2/2.webp',
+        ]);
+    });
+});
+
+describe('isMissingRpcError', () => {
+    it('detects PGRST202 and 42883 and message fallback', () => {
+        expect(isMissingRpcError({ code: 'PGRST202' })).toBe(true);
+        expect(isMissingRpcError({ code: '42883' })).toBe(true);
+        expect(isMissingRpcError({ message: 'Could not find the function public.foo' })).toBe(true);
+        expect(isMissingRpcError({ code: '42501', message: 'permission denied' })).toBe(false);
+        expect(isMissingRpcError(null)).toBe(false);
     });
 });

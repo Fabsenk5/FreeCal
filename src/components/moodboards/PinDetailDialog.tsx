@@ -10,7 +10,7 @@ import {
     updateMoodBoardItem,
 } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { useMoodBoardComments } from '@/hooks/useMoodBoard';
+import { useMoodBoardComments, useMoodBoardFullImage } from '@/hooks/useMoodBoard';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     AlertDialog,
@@ -42,6 +42,7 @@ interface PinDetailDialogProps {
 export function PinDetailDialog({ item, open, canModerate, onClose, onChanged, onDeleted }: PinDetailDialogProps) {
     const { user } = useAuth();
     const { comments, loading: commentsLoading, refreshComments } = useMoodBoardComments(item?.id, open && !!item);
+    const { fullImageUrl } = useMoodBoardFullImage(item?.image_path, open && !!item);
     const [editing, setEditing] = useState(false);
     const [note, setNote] = useState('');
     const [link, setLink] = useState('');
@@ -146,7 +147,7 @@ export function PinDetailDialog({ item, open, canModerate, onClose, onChanged, o
 
                     <div className="overflow-hidden rounded-lg bg-muted">
                         <SafeImage
-                            src={item.image_url || item.preview_url}
+                            src={fullImageUrl || item.image_url || item.preview_url}
                             alt={item.note ?? 'Pin'}
                             className="max-h-[45vh] w-full object-contain"
                         />

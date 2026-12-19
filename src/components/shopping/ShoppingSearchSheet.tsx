@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { Loader2, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-    addShoppingItem,
     type ShoppingItem,
     type ShoppingListSummary,
 } from '@/lib/api';
+import { useAddShoppingItem } from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
 import {
     getCatalogItem,
@@ -31,13 +31,14 @@ interface ShoppingSearchSheetProps {
 
 export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpenChange, onAdded }: ShoppingSearchSheetProps) {
     const { user } = useAuth();
+    const addItemMutation = useAddShoppingItem(list.id);
     const [query, setQuery] = useState('');
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [selectedName, setSelectedName] = useState('');
     const [amount, setAmount] = useState('1');
     const [customAmount, setCustomAmount] = useState('');
     const [note, setNote] = useState('');
-    const [saving, setSaving] = useState(false);
+    const saving = addItemMutation.isPending;
 
     const exclude = useMemo(() => new Set(openItems.map(item => item.catalog_key)), [openItems]);
     const results = useMemo(() => searchCatalog(query, exclude), [query, exclude]);
@@ -78,29 +79,28 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
         setNote('');
     };
 
-    const handleAdd = async () => {
+    const handleAdd = () => {
         if (!selectedKey || !user) return;
-        setSaving(true);
-        try {
-            const entry = getCatalogItem(selectedKey);
-            const qty = Number(customAmount.trim() || amount);
-            await addShoppingItem(list.id, user.id, {
+        const entry = getCatalogItem(selectedKey);
+        const qty = Number(customAmount.trim() || amount);
+        const itemName = selectedName || entry?.name || query.trim();
+        addItemMutation.mutate(
+            {
                 catalog_key: selectedKey,
-                name: selectedName || entry?.name || query.trim(),
+                name: itemName,
                 quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
                 unit: entry?.units?.[0] && customAmount.trim() ? customAmountUnit(entry.units[0]) : (entry?.units?.[0] ?? ''),
                 note: note.trim(),
                 category: entry?.category ?? 'sonstiges',
-            });
-            toast.success(`${selectedName || 'Artikel'} hinzugefügt`);
-            resetSelection();
-            setQuery('');
-            onAdded();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Hinzufügen fehlgeschlagen');
-        } finally {
-            setSaving(false);
-        }
+            },
+            {
+                onSuccess: () => {
+                    toast.success(`${itemName || 'Artikel'} hinzugefügt`);
+                },
+            },
+        );
+        resetSelection();
+        setQuery('');
     };
 
     return (

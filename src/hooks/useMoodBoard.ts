@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchMoodBoard,
   fetchMoodBoardComments,
+  getMoodBoardSignedUrl,
   MoodBoardComment,
   MoodBoardDetail,
 } from '@/lib/api';
@@ -70,4 +71,23 @@ export function useMoodBoardComments(itemId?: string, enabled = true) {
   };
 
   return { comments: query.data ?? [], loading: query.isLoading, refreshComments };
+}
+
+/**
+ * Lazily sign a pin's full-size image URL only when the detail dialog opens.
+ * Cached for 1 hour (well within the 2-hour signed URL TTL).
+ */
+export function useMoodBoardFullImage(imagePath: string | null | undefined, enabled: boolean) {
+  const query = useQuery({
+    queryKey: ['mood-board-full-image', imagePath],
+    queryFn: async (): Promise<string | null> => {
+      if (!imagePath) return null;
+      return await getMoodBoardSignedUrl(imagePath);
+    },
+    enabled: !!imagePath && enabled,
+    staleTime: 60 * 60 * 1000,
+    gcTime: 90 * 60 * 1000,
+  });
+
+  return { fullImageUrl: query.data ?? null, loading: query.isLoading };
 }

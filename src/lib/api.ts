@@ -219,17 +219,110 @@ export interface FetchEventsOptions {
     rangeEnd?: Date;
 }
 
-export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Promise<EventWithAttendees[]> {
-    // RLS handles filtering — we just request all events we can see
-    // We need to join attendees and viewers
+interface EmbeddedAttendeeRow {
+    id: string;
+    user_id: string;
+    status: string;
+}
 
-    let query = supabase.from('events').select('*');
+interface EmbeddedViewerRow {
+    user_id: string;
+}
+
+interface EmbeddedProfileRow {
+    id?: string;
+    display_name?: string;
+    calendar_color?: string;
+}
+
+interface EmbeddedEventRow extends Event {
+    event_attendees?: EmbeddedAttendeeRow[] | null;
+    event_viewers?: EmbeddedViewerRow[] | null;
+    profiles?: EmbeddedProfileRow | EmbeddedProfileRow[] | null;
+}
+
+let hasWarnedEmbeddedEventsFallback = false;
+
+/**
+ * Pure helper exported for unit testing: check whether a PostgREST error
+ * indicates that a relationship embed or RPC function is unavailable.
+ */
+export function isMissingRpcError(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false;
+    return (
+        error.code === 'PGRST202' ||
+        error.code === '42883' ||
+        /does not exist|could not find the function/i.test(error.message || '')
+    );
+}
+
+export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Promise<EventWithAttendees[]> {
+    // Fast path: fetch events, attendees, viewers and creator profile in a single
+    // PostgREST embedded roundtrip (3 sequential queries -> 1).
+    let embeddedQuery = supabase
+        .from('events')
+        .select('*, event_attendees(id, user_id, status), event_viewers(user_id), profiles(id, display_name, calendar_color)');
 
     // Optional server-side time-range filter (P4): keep events overlapping
     // [rangeStart, rangeEnd]. Recurring events are kept whenever they start
     // before the range end, because their concrete occurrences are expanded
     // client-side (src/utils/recurrence.ts) — a series can reach into the
     // range even when the master event's end_time lies before rangeStart.
+    if (opts?.rangeStart && opts?.rangeEnd) {
+        embeddedQuery = embeddedQuery
+            .lte('start_time', opts.rangeEnd.toISOString())
+            .or(`end_time.gte.${opts.rangeStart.toISOString()},recurrence_type.neq.none`);
+    }
+
+    const { data: embeddedRows, error: embeddedError } = await embeddedQuery;
+
+    if (!embeddedError) {
+        const rows = (embeddedRows || []) as EmbeddedEventRow[];
+        return rows.map((row) => {
+            const { event_attendees, event_viewers, profiles, ...event } = row;
+            const eventAttendees = event_attendees || [];
+            const eventViewers = event_viewers || [];
+            const creator = Array.isArray(profiles) ? profiles[0] : profiles;
+            const attendeeIds = eventAttendees.map((a) => a.user_id);
+            const viewerIds = eventViewers.map((v) => v.user_id);
+
+            const isCreator = event.user_id === userId;
+            const isAttendee = attendeeIds.includes(userId);
+            const isViewer = viewerIds.includes(userId) && !isCreator && !isAttendee;
+
+            return {
+                ...event,
+                attendees: attendeeIds,
+                attendees_details: eventAttendees.map((a) => ({
+                    id: a.id,
+                    userId: a.user_id,
+                    user_id: a.user_id,
+                    status: a.status as 'pending' | 'accepted' | 'declined',
+                })),
+                viewers: viewerIds,
+                creator_name: creator?.display_name,
+                creator_color: creator?.calendar_color,
+                isViewer,
+            };
+        });
+    }
+
+    const isEmbedError =
+        embeddedError.code === 'PGRST200' ||
+        embeddedError.code === 'PGRST201' ||
+        /could not find a relationship|more than one relationship/i.test(embeddedError.message || '');
+
+    if (!isEmbedError) {
+        throw new Error(embeddedError.message);
+    }
+
+    if (!hasWarnedEmbeddedEventsFallback) {
+        hasWarnedEmbeddedEventsFallback = true;
+        console.warn('[fetchEvents] Embedded select unavailable, falling back to multi-query fetch:', embeddedError.message);
+    }
+
+    // Fallback: legacy multi-query path (kept for schema compatibility)
+    let query = supabase.from('events').select('*');
     if (opts?.rangeStart && opts?.rangeEnd) {
         query = query
             .lte('start_time', opts.rangeEnd.toISOString())
@@ -243,17 +336,14 @@ export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Pr
 
     const eventIds = eventsList.map(e => e.id);
 
-    // Fetch attendees and viewers in parallel.
-    // Explicit attendee column list guarantees the RSVP status is loaded (R19).
     const [attendeesResult, viewersResult] = await Promise.all([
         supabase.from('event_attendees').select('id, event_id, user_id, status').in('event_id', eventIds),
-        supabase.from('event_viewers').select('*').in('event_id', eventIds),
+        supabase.from('event_viewers').select('event_id, user_id').in('event_id', eventIds),
     ]);
 
     const allAttendees = attendeesResult.data || [];
     const allViewers = viewersResult.data || [];
 
-    // Collect all user IDs for profile lookup
     const userIdsSet = new Set<string>();
     eventsList.forEach(e => userIdsSet.add(e.user_id));
     allAttendees.forEach(a => userIdsSet.add(a.user_id));
@@ -266,7 +356,6 @@ export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Pr
 
     const profilesMap = new Map((profilesResult.data || []).map(p => [p.id, p]));
 
-    // Group by event
     const attendeesByEvent = new Map<string, typeof allAttendees>();
     allAttendees.forEach(a => {
         if (!attendeesByEvent.has(a.event_id)) attendeesByEvent.set(a.event_id, []);
@@ -1045,7 +1134,9 @@ export interface MoodBoardItem {
     updated_at: string;
     uploader_name: string;
     uploader_color: string | null;
-    /** Signed full-size URL (short-lived). */
+    /** Storage path of the full-size image, signed lazily when opening detail view. */
+    image_path: string;
+    /** Signed full-size URL (short-lived; signed on demand in PinDetailDialog). */
     image_url: string | null;
     /** Signed thumbnail URL (short-lived). */
     preview_url: string | null;
@@ -1239,6 +1330,22 @@ async function fetchMoodBoardProfileMap(userIds: string[]): Promise<Map<string, 
     return profileMap;
 }
 
+/** Pure helper exported for unit testing: collect at most `limit` preview paths per board. */
+export function selectPreviewPathsPerBoard(
+    items: { board_id: string; preview_path: string }[],
+    limit = 4,
+): string[] {
+    const counts = new Map<string, number>();
+    const paths: string[] = [];
+    for (const item of items) {
+        const count = counts.get(item.board_id) || 0;
+        if (count >= limit) continue;
+        counts.set(item.board_id, count + 1);
+        if (item.preview_path) paths.push(item.preview_path);
+    }
+    return paths;
+}
+
 /**
  * All boards the user owns or is a member of, newest activity first.
  * Each summary carries up to 4 signed preview images for the tile mosaic.
@@ -1272,22 +1379,34 @@ export async function fetchMoodBoards(userId: string): Promise<MoodBoardSummary[
     const members = (membersRes.data || []) as MoodBoardMemberRow[];
     const items = (itemsRes.data || []) as MoodBoardPreviewItemRow[];
 
-    const profileMap = await fetchMoodBoardProfileMap([
-        ...members.map(m => m.user_id),
-        ...boards.map(b => b.owner_id),
-    ]);
-    const signedUrls = await createMoodBoardSignedUrlMap(items.map(i => i.preview_path));
-
     const itemsByBoard = new Map<string, MoodBoardPreviewItemRow[]>();
-    items.forEach(item => {
+    for (const item of items) {
         const list = itemsByBoard.get(item.board_id) || [];
         list.push(item);
         itemsByBoard.set(item.board_id, list);
-    });
+    }
+
+    const membersByBoard = new Map<string, MoodBoardMemberRow[]>();
+    for (const member of members) {
+        const list = membersByBoard.get(member.board_id) || [];
+        list.push(member);
+        membersByBoard.set(member.board_id, list);
+    }
+
+    // Only sign the top 4 preview thumbnails per board (items are already sorted newest first).
+    const previewPathsToSign = selectPreviewPathsPerBoard(items, 4);
+
+    const [profileMap, signedUrls] = await Promise.all([
+        fetchMoodBoardProfileMap([
+            ...members.map(m => m.user_id),
+            ...boards.map(b => b.owner_id),
+        ]),
+        createMoodBoardSignedUrlMap(previewPathsToSign),
+    ]);
 
     return boards.map(board => {
         const boardItems = itemsByBoard.get(board.id) || [];
-        const boardMembers = members.filter(m => m.board_id === board.id);
+        const boardMembers = membersByBoard.get(board.id) || [];
         const previewImages: MoodBoardPreviewImage[] = boardItems
             .slice(0, 4)
             .map(item => ({ id: item.id, url: signedUrls.get(item.preview_path) || '' }))
@@ -1304,17 +1423,15 @@ export async function fetchMoodBoards(userId: string): Promise<MoodBoardSummary[
     });
 }
 
-/** One board with all pins, vote/comment aggregates and signed image URLs. */
+/** One board with all pins, vote/comment aggregates and signed preview URLs (full URLs signed lazily). */
 export async function fetchMoodBoard(boardId: string, userId: string): Promise<MoodBoardDetail> {
-    const { data: boardRow, error: boardError } = await supabase
-        .from('mood_boards')
-        .select('*')
-        .eq('id', boardId)
-        .single();
-    if (boardError) throw new Error(boardError.message);
-    const board = boardRow as MoodBoardRow;
-
-    const [membersRes, itemsRes] = await Promise.all([
+    // Roundtrip 1: board, members and items in parallel.
+    const [boardRes, membersRes, itemsRes] = await Promise.all([
+        supabase
+            .from('mood_boards')
+            .select('*')
+            .eq('id', boardId)
+            .single(),
         supabase
             .from('mood_board_members')
             .select('board_id, user_id, role')
@@ -1325,47 +1442,59 @@ export async function fetchMoodBoard(boardId: string, userId: string): Promise<M
             .eq('board_id', boardId)
             .order('created_at', { ascending: false }),
     ]);
+    if (boardRes.error) throw new Error(boardRes.error.message);
     if (membersRes.error) throw new Error(membersRes.error.message);
     if (itemsRes.error) throw new Error(itemsRes.error.message);
 
+    const board = boardRes.data as MoodBoardRow;
     const members = (membersRes.data || []) as MoodBoardMemberRow[];
     const items = (itemsRes.data || []) as MoodBoardItemRow[];
     const itemIds = items.map(i => i.id);
 
-    // Aggregates are computed client-side — boards are small. Revisit with a
-    // SQL view if a single board ever grows into the thousands of pins.
-    let votes: MoodBoardVoteRow[] = [];
-    let commentRows: { item_id: string }[] = [];
-    if (itemIds.length > 0) {
-        const [votesRes, commentsRes] = await Promise.all([
-            supabase
-                .from('mood_board_votes')
-                .select('item_id, user_id, value')
-                .in('item_id', itemIds),
-            supabase
-                .from('mood_board_comments')
-                .select('item_id')
-                .in('item_id', itemIds),
-        ]);
-        if (votesRes.error) throw new Error(votesRes.error.message);
-        if (commentsRes.error) throw new Error(commentsRes.error.message);
-        votes = (votesRes.data || []) as MoodBoardVoteRow[];
-        commentRows = (commentsRes.data || []) as { item_id: string }[];
+    // Roundtrip 2: votes, comments, profiles and preview thumbnail URLs in parallel.
+    // Full-size image URLs are signed lazily when PinDetailDialog opens.
+    const [votesRes, commentsRes, profileMap, signedUrls] = await Promise.all([
+        itemIds.length > 0
+            ? supabase.from('mood_board_votes').select('item_id, user_id, value').in('item_id', itemIds)
+            : Promise.resolve({ data: [] as MoodBoardVoteRow[], error: null }),
+        itemIds.length > 0
+            ? supabase.from('mood_board_comments').select('item_id').in('item_id', itemIds)
+            : Promise.resolve({ data: [] as { item_id: string }[], error: null }),
+        fetchMoodBoardProfileMap([
+            ...members.map(m => m.user_id),
+            ...items.map(i => i.user_id),
+            board.owner_id,
+        ]),
+        createMoodBoardSignedUrlMap(items.map(i => i.preview_path)),
+    ]);
+    if (votesRes.error) throw new Error(votesRes.error.message);
+    if (commentsRes.error) throw new Error(commentsRes.error.message);
+
+    const votes = (votesRes.data || []) as MoodBoardVoteRow[];
+    const commentRows = (commentsRes.data || []) as { item_id: string }[];
+
+    // O(N) vote & comment aggregation via Maps.
+    const votesByItem = new Map<string, { up: number; down: number; myVote: MoodBoardVoteValue }>();
+    for (const vote of votes) {
+        let agg = votesByItem.get(vote.item_id);
+        if (!agg) {
+            agg = { up: 0, down: 0, myVote: 0 };
+            votesByItem.set(vote.item_id, agg);
+        }
+        if (vote.value === 1) agg.up += 1;
+        else if (vote.value === -1) agg.down += 1;
+        if (vote.user_id === userId) {
+            agg.myVote = vote.value === 1 ? 1 : -1;
+        }
     }
 
-    const profileMap = await fetchMoodBoardProfileMap([
-        ...members.map(m => m.user_id),
-        ...items.map(i => i.user_id),
-        board.owner_id,
-    ]);
-    const signedUrls = await createMoodBoardSignedUrlMap([
-        ...items.map(i => i.image_path),
-        ...items.map(i => i.preview_path),
-    ]);
+    const commentsCountByItem = new Map<string, number>();
+    for (const row of commentRows) {
+        commentsCountByItem.set(row.item_id, (commentsCountByItem.get(row.item_id) || 0) + 1);
+    }
 
     const itemList: MoodBoardItem[] = items.map(item => {
-        const itemVotes = votes.filter(v => v.item_id === item.id);
-        const myVoteRow = itemVotes.find(v => v.user_id === userId);
+        const voteAgg = votesByItem.get(item.id) || { up: 0, down: 0, myVote: 0 as MoodBoardVoteValue };
         const uploader = profileMap.get(item.user_id);
         return {
             id: item.id,
@@ -1378,12 +1507,13 @@ export async function fetchMoodBoard(boardId: string, userId: string): Promise<M
             updated_at: item.updated_at,
             uploader_name: uploader?.display_name || 'Unknown',
             uploader_color: uploader?.calendar_color ?? null,
-            image_url: signedUrls.get(item.image_path) || null,
+            image_path: item.image_path,
+            image_url: null,
             preview_url: signedUrls.get(item.preview_path) || null,
-            up_votes: itemVotes.filter(v => v.value === 1).length,
-            down_votes: itemVotes.filter(v => v.value === -1).length,
-            my_vote: myVoteRow ? (myVoteRow.value === 1 ? 1 : -1) : 0,
-            comments_count: commentRows.filter(c => c.item_id === item.id).length,
+            up_votes: voteAgg.up,
+            down_votes: voteAgg.down,
+            my_vote: voteAgg.myVote,
+            comments_count: commentsCountByItem.get(item.id) || 0,
         };
     });
 
@@ -1394,7 +1524,7 @@ export async function fetchMoodBoard(boardId: string, userId: string): Promise<M
 
     const summary = buildMoodBoardSummary(
         board,
-        members.filter(m => m.board_id === boardId),
+        members,
         profileMap,
         itemList.length,
         previewImages,
@@ -1837,13 +1967,20 @@ export async function fetchShoppingLists(userId: string): Promise<ShoppingListSu
     const openCountByList = new Map<string, number>();
     openItems.forEach(row => openCountByList.set(row.list_id, (openCountByList.get(row.list_id) || 0) + 1));
 
+    const membersByList = new Map<string, { list_id: string; user_id: string; role: string }[]>();
+    for (const member of members) {
+        const list = membersByList.get(member.list_id) || [];
+        list.push(member);
+        membersByList.set(member.list_id, list);
+    }
+
     const profileMap = await fetchShoppingProfileMap([
         ...members.map(m => m.user_id),
         ...lists.map(l => l.owner_id),
     ]);
 
     return lists.map(list => {
-        const listMembers = members.filter(m => m.list_id === list.id);
+        const listMembers = membersByList.get(list.id) || [];
         const myMembership = listMembers.find(m => m.user_id === userId);
         return {
             id: list.id,
@@ -2074,36 +2211,57 @@ export async function deleteShoppingItem(itemId: string): Promise<void> {
     if (error) throw new Error(error.message);
 }
 
+let hasWarnedBuyRpcFallback = false;
+
 /**
  * Buy an item: marks the row as bought (kept for "Zuletzt verwendet")
- * and — when the list tracks the pantry — upserts it into the household
- * pantry of the list owner. Notifies the other list members.
+ * and — when the list tracks the pantry — atomically upserts it into
+ * the household pantry via RPC (falling back to client-side updates if
+ * the RPC migration is not yet applied). Notifies other list members.
  */
 export async function buyShoppingItem(
     item: ShoppingItem,
     list: Pick<ShoppingListSummary, 'id' | 'name' | 'owner_id' | 'track_to_pantry' | 'members'>,
+    actorId?: string,
 ): Promise<void> {
-    const { error } = await supabase
-        .from('shopping_items')
-        .update({ status: 'bought', bought_at: new Date().toISOString() })
-        .eq('id', item.id);
-    if (error) throw new Error(error.message);
+    const { error: rpcError } = await supabase.rpc('buy_shopping_item_to_pantry', {
+        p_item_id: item.id,
+    });
 
-    if (list.track_to_pantry) {
-        await upsertPantryItem(list.owner_id, {
-            catalog_key: item.catalog_key,
-            name: item.name,
-            quantity: item.quantity,
-            unit: item.unit,
-            category: item.category,
-            source_list_id: list.id,
-        });
+    if (rpcError) {
+        if (!isMissingRpcError(rpcError)) {
+            throw new Error(rpcError.message);
+        }
+
+        if (!hasWarnedBuyRpcFallback) {
+            hasWarnedBuyRpcFallback = true;
+            console.warn('[buyShoppingItem] buy_shopping_item_to_pantry RPC unavailable, falling back to client-side updates:', rpcError.message);
+        }
+
+        const { error } = await supabase
+            .from('shopping_items')
+            .update({ status: 'bought', bought_at: new Date().toISOString() })
+            .eq('id', item.id);
+        if (error) throw new Error(error.message);
+
+        if (list.track_to_pantry) {
+            await upsertPantryItem(list.owner_id, {
+                catalog_key: item.catalog_key,
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                category: item.category,
+                source_list_id: list.id,
+            });
+        }
     }
 
-    const otherMemberIds = list.members.map(m => m.user_id).filter(id => id !== item.added_by);
-    if (otherMemberIds.length > 0) {
+    const excludeId = actorId ?? item.added_by;
+    const recipientIds = [...new Set([list.owner_id, ...list.members.map(m => m.user_id)])]
+        .filter(id => id && id !== excludeId);
+    if (recipientIds.length > 0) {
         api.post('/push/notify', {
-            userIds: otherMemberIds,
+            userIds: recipientIds,
             title: `Gekauft: ${item.name} (${list.name})`,
             body: list.track_to_pantry ? 'Liegt jetzt im Vorrat Zuhause.' : 'Von der Einkaufsliste abgehakt.',
             url: '/?tab=shopping',
@@ -2244,6 +2402,176 @@ export async function movePantryToList(
 /** Accepted contacts of the user — the candidate list for sharing. */
 export async function fetchShoppingContacts(userId: string): Promise<MoodBoardContact[]> {
     return fetchMoodBoardContacts(userId);
+}
+
+// ============================================================
+// EVENT COMMENTS & CHECKLISTS API (Direct Supabase + RLS)
+// ============================================================
+
+export interface EventComment {
+    id: string;
+    eventId: string;
+    userId: string;
+    content: string;
+    createdAt: string;
+    user: {
+        displayName: string;
+        avatarUrl?: string | null;
+    };
+}
+
+export interface EventChecklistItem {
+    id: string;
+    eventId: string;
+    title: string;
+    isCompleted: boolean;
+    createdAt: string;
+}
+
+export async function fetchEventComments(eventId: string): Promise<EventComment[]> {
+    const { data, error } = await supabase
+        .from('event_comments')
+        .select('id, event_id, user_id, content, created_at')
+        .eq('event_id', eventId)
+        .order('created_at', { ascending: false });
+
+    if (error) throw new Error(error.message);
+    const rows = data || [];
+    if (rows.length === 0) return [];
+
+    const userIds = [...new Set(rows.map(r => r.user_id))];
+    const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, display_name, avatar_url')
+        .in('id', userIds);
+
+    const profileMap = new Map((profiles || []).map(p => [p.id, p]));
+
+    return rows.map(row => {
+        const author = profileMap.get(row.user_id);
+        return {
+            id: row.id,
+            eventId: row.event_id,
+            userId: row.user_id,
+            content: row.content,
+            createdAt: row.created_at,
+            user: {
+                displayName: author?.display_name || 'Someone',
+                avatarUrl: author?.avatar_url ?? null,
+            },
+        };
+    });
+}
+
+export async function addEventComment(
+    eventId: string,
+    userId: string,
+    content: string,
+    displayName = 'Someone',
+): Promise<EventComment> {
+    const trimmed = content.trim();
+    if (!trimmed) throw new Error('Comment must not be empty');
+
+    const { data, error } = await supabase
+        .from('event_comments')
+        .insert({ event_id: eventId, user_id: userId, content: trimmed })
+        .select('id, event_id, user_id, content, created_at')
+        .single();
+
+    if (error) throw new Error(error.message);
+
+    // Best-effort push notification to other event participants
+    void (async () => {
+        try {
+            const [eventRes, attRes, viewRes] = await Promise.all([
+                supabase.from('events').select('user_id, title, start_time').eq('id', eventId).maybeSingle(),
+                supabase.from('event_attendees').select('user_id').eq('event_id', eventId),
+                supabase.from('event_viewers').select('user_id').eq('event_id', eventId),
+            ]);
+            const event = eventRes.data;
+            if (!event) return;
+            const recipients = [...new Set([
+                event.user_id,
+                ...(attRes.data || []).map(a => a.user_id),
+                ...(viewRes.data || []).map(v => v.user_id),
+            ])].filter(id => id && id !== userId);
+            if (recipients.length === 0) return;
+            const formattedDate = formatDateForNotification(event.start_time);
+            const dateStr = formattedDate ? ` (${formattedDate})` : '';
+            await api.post('/push/notify', {
+                userIds: recipients,
+                title: `New Comment: ${event.title}${dateStr}`,
+                body: `${displayName}: ${trimmed.slice(0, 140)}`,
+                url: `/?eventId=${eventId}`,
+            });
+        } catch (err) {
+            console.error('Push notify error:', err);
+        }
+    })();
+
+    return {
+        id: data.id,
+        eventId: data.event_id,
+        userId: data.user_id,
+        content: data.content,
+        createdAt: data.created_at,
+        user: { displayName },
+    };
+}
+
+export async function fetchEventChecklist(eventId: string): Promise<EventChecklistItem[]> {
+    const { data, error } = await supabase
+        .from('event_checklists')
+        .select('id, event_id, title, is_completed, created_at')
+        .eq('event_id', eventId)
+        .order('created_at', { ascending: true });
+
+    if (error) throw new Error(error.message);
+    return (data || []).map(row => ({
+        id: row.id,
+        eventId: row.event_id,
+        title: row.title,
+        isCompleted: !!row.is_completed,
+        createdAt: row.created_at,
+    }));
+}
+
+export async function addEventChecklistItem(eventId: string, title: string): Promise<EventChecklistItem> {
+    const trimmed = title.trim();
+    if (!trimmed) throw new Error('Checklist item title is required');
+
+    const { data, error } = await supabase
+        .from('event_checklists')
+        .insert({ event_id: eventId, title: trimmed, is_completed: false })
+        .select('id, event_id, title, is_completed, created_at')
+        .single();
+
+    if (error) throw new Error(error.message);
+    return {
+        id: data.id,
+        eventId: data.event_id,
+        title: data.title,
+        isCompleted: !!data.is_completed,
+        createdAt: data.created_at,
+    };
+}
+
+export async function updateEventChecklistItem(itemId: string, isCompleted: boolean): Promise<void> {
+    const { error } = await supabase
+        .from('event_checklists')
+        .update({ is_completed: isCompleted })
+        .eq('id', itemId);
+
+    if (error) throw new Error(error.message);
+}
+
+export async function deleteEventChecklistItem(itemId: string): Promise<void> {
+    const { error } = await supabase
+        .from('event_checklists')
+        .delete()
+        .eq('id', itemId);
+
+    if (error) throw new Error(error.message);
 }
 
 // ============================================================
