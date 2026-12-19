@@ -8,8 +8,8 @@ import {
 } from '@/lib/api';
 import { usePantryMutations } from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
-import { categoryLabel } from '@/data/shoppingCatalog';
-import { categoryIcon } from './categoryIcons';
+import { groupItemsByCategory } from '@/data/shoppingCatalog';
+import { categoryIcon, itemIcon } from './categoryIcons';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -30,15 +30,10 @@ export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProp
     const { consumeMutation, incrementMutation } = usePantryMutations();
     const [busyId, setBusyId] = useState<string | null>(null);
 
-    const grouped = useMemo(() => {
-        const map = new Map<string, PantryItem[]>();
-        for (const item of pantry) {
-            const group = map.get(item.category) || [];
-            group.push(item);
-            map.set(item.category, group);
-        }
-        return [...map.entries()];
-    }, [pantry]);
+    const grouped = useMemo(
+        () => groupItemsByCategory(pantry, 'lebensmittel'),
+        [pantry],
+    );
 
     const run = async (id: string, action: () => Promise<void>, success: string) => {
         setBusyId(id);
@@ -92,12 +87,20 @@ export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProp
 
     return (
         <div className="space-y-5">
-            {grouped.map(([categoryId, items]) => (
-                <section key={categoryId}>
-                    <h3 className="mb-2 text-sm font-semibold text-foreground">{categoryLabel(categoryId)}</h3>
+            {grouped.map(({ category, items }) => {
+                const HeaderIcon = categoryIcon(category.id);
+                return (
+                <section key={category.id}>
+                    <div className="mb-2 flex items-center gap-1.5">
+                        <HeaderIcon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+                        <h3 className="text-sm font-semibold text-foreground">{category.label}</h3>
+                        <span className="ml-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {items.length}
+                        </span>
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                         {items.map(item => {
-                            const Icon = categoryIcon(item.category);
+                            const Icon = itemIcon(item.catalog_key, item.category);
                             const busy = busyId === `consume-${item.id}` || busyId === `move-${item.id}`;
                             return (
                                 <div key={item.id} className="rounded-xl bg-[#6FA795] p-2.5 text-white">
@@ -168,7 +171,8 @@ export function PantryView({ pantry, loading, lists, onChanged }: PantryViewProp
                         })}
                     </div>
                 </section>
-            ))}
+                );
+            })}
             <p className="pb-2 text-center text-xs text-muted-foreground">
                 Antippen = 1 verbrauchen · −/+ = Menge · Papierkorb = alles raus · ↩ = zurück auf die Liste
             </p>

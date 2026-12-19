@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Plus, Search } from 'lucide-react';
-import { toast } from 'sonner';
+import { Loader2, Plus, Search, Sparkles } from 'lucide-react';
 import {
     type ShoppingItem,
     type ShoppingListSummary,
@@ -8,13 +7,19 @@ import {
 import { useAddShoppingItem } from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+    getCatalogByCategory,
     getCatalogItem,
+    getOrderedCategories,
     getPairings,
+    getStarterSuggestions,
+    inferCategoryForText,
     searchCatalog,
+    type ShoppingCategoryId,
 } from '@/data/shoppingCatalog';
-import { categoryIcon } from './categoryIcons';
+import { categoryIcon, itemIcon } from './categoryIcons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 
@@ -29,21 +34,36 @@ interface ShoppingSearchSheetProps {
     onAdded: () => void;
 }
 
-export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpenChange, onAdded }: ShoppingSearchSheetProps) {
+export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpenChange }: ShoppingSearchSheetProps) {
     const { user } = useAuth();
     const addItemMutation = useAddShoppingItem(list.id);
     const [query, setQuery] = useState('');
+    const [activeCategory, setActiveCategory] = useState<'popular' | ShoppingCategoryId>('popular');
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [selectedName, setSelectedName] = useState('');
+    const [selectedIsCustom, setSelectedIsCustom] = useState(false);
+    const [selectedCategory, setSelectedCategory] = useState<ShoppingCategoryId>('sonstiges');
     const [amount, setAmount] = useState('1');
     const [customAmount, setCustomAmount] = useState('');
+    const [selectedUnit, setSelectedUnit] = useState('');
     const [note, setNote] = useState('');
     const saving = addItemMutation.isPending;
 
+    const orderedCategories = useMemo(() => getOrderedCategories(list.template), [list.template]);
     const exclude = useMemo(() => new Set(openItems.map(item => item.catalog_key)), [openItems]);
-    const results = useMemo(() => searchCatalog(query, exclude), [query, exclude]);
+
+    const results = useMemo(() => {
+        if (query.trim()) {
+            return searchCatalog(query, exclude, { template: list.template });
+        }
+        if (activeCategory === 'popular') {
+            return getStarterSuggestions(list.template, exclude, 15);
+        }
+        return getCatalogByCategory(activeCategory, exclude);
+    }, [query, activeCategory, exclude, list.template]);
 
     const selectedEntry = selectedKey ? getCatalogItem(selectedKey) : undefined;
+    const unitOptions = selectedEntry?.units ?? [];
     const pairings = useMemo(
         () => (selectedKey ? getPairings(selectedKey, exclude) : []),
         [selectedKey, exclude],
@@ -66,39 +86,43 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
     const resetSelection = () => {
         setSelectedKey(null);
         setSelectedName('');
+        setSelectedIsCustom(false);
+        setSelectedCategory('sonstiges');
         setAmount('1');
         setCustomAmount('');
+        setSelectedUnit('');
         setNote('');
     };
 
-    const handleSelect = (key: string, name: string) => {
+    const handleSelect = (key: string, name: string, isCustom = false, fallbackCategory?: string) => {
+        const entry = getCatalogItem(key);
         setSelectedKey(key);
         setSelectedName(name);
+        setSelectedIsCustom(isCustom);
+        setSelectedCategory(
+            entry?.category ??
+                ((fallbackCategory as ShoppingCategoryId | undefined) ||
+                    inferCategoryForText(name, list.template)),
+        );
         setAmount('1');
         setCustomAmount('');
+        setSelectedUnit(entry?.units?.[0] ?? '');
         setNote('');
     };
 
     const handleAdd = () => {
         if (!selectedKey || !user) return;
         const entry = getCatalogItem(selectedKey);
-        const qty = Number(customAmount.trim() || amount);
+        const qty = Number(customAmount.trim().replace(',', '.') || amount);
         const itemName = selectedName || entry?.name || query.trim();
-        addItemMutation.mutate(
-            {
-                catalog_key: selectedKey,
-                name: itemName,
-                quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-                unit: entry?.units?.[0] && customAmount.trim() ? customAmountUnit(entry.units[0]) : (entry?.units?.[0] ?? ''),
-                note: note.trim(),
-                category: entry?.category ?? 'sonstiges',
-            },
-            {
-                onSuccess: () => {
-                    toast.success(`${itemName || 'Artikel'} hinzugefügt`);
-                },
-            },
-        );
+        addItemMutation.mutate({
+            catalog_key: selectedKey,
+            name: itemName,
+            quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+            unit: selectedUnit || entry?.units?.[0] || '',
+            note: note.trim(),
+            category: selectedIsCustom ? selectedCategory : (entry?.category ?? selectedCategory),
+        });
         resetSelection();
         setQuery('');
     };
@@ -121,15 +145,55 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                     />
                 </div>
 
+                {/* Scrollable category filter bar (hidden while typing a search query) */}
+                {!query.trim() && (
+                    <div className="-mx-6 mt-3 flex gap-1.5 overflow-x-auto px-6 pb-1">
+                        <button
+                            type="button"
+                            onClick={() => setActiveCategory('popular')}
+                            className={cn(
+                                'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                                activeCategory === 'popular'
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'bg-muted text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Beliebt
+                        </button>
+                        {orderedCategories.map(cat => {
+                            const CatIcon = categoryIcon(cat.id);
+                            return (
+                                <button
+                                    key={cat.id}
+                                    type="button"
+                                    onClick={() => setActiveCategory(cat.id)}
+                                    className={cn(
+                                        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                                        activeCategory === cat.id
+                                            ? 'bg-primary text-primary-foreground'
+                                            : 'bg-muted text-muted-foreground hover:text-foreground',
+                                    )}
+                                >
+                                    <CatIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                    {cat.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+
                 <div className="mt-3 grid grid-cols-3 gap-2">
                     {results.map(result => {
-                        const Icon = result.entry ? categoryIcon(result.entry.category) : Plus;
+                        const Icon = result.isCustom
+                            ? Plus
+                            : itemIcon(result.key, result.entry?.category);
                         const isSelected = selectedKey === result.key;
                         return (
                             <button
                                 key={result.key}
                                 type="button"
-                                onClick={() => handleSelect(result.key, result.name)}
+                                onClick={() => handleSelect(result.key, result.name, result.isCustom, result.entry?.category)}
                                 className={cn(
                                     'flex min-h-[84px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-white transition-transform active:scale-95',
                                     result.isCustom
@@ -154,23 +218,27 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                             Das passt zu „{selectedName}":
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                            {pairings.map(pair => (
-                                <button
-                                    key={pair.key}
-                                    type="button"
-                                    onClick={() => handleSelect(pair.key, pair.name)}
-                                    className="rounded-full bg-[#6FA795] px-3 py-1.5 text-xs font-medium text-white transition-transform active:scale-95"
-                                >
-                                    + {pair.name}
-                                </button>
-                            ))}
+                            {pairings.map(pair => {
+                                const PairIcon = itemIcon(pair.key, pair.category);
+                                return (
+                                    <button
+                                        key={pair.key}
+                                        type="button"
+                                        onClick={() => handleSelect(pair.key, pair.name, false, pair.category)}
+                                        className="inline-flex items-center gap-1 rounded-full bg-[#6FA795] px-3 py-1.5 text-xs font-medium text-white transition-transform active:scale-95"
+                                    >
+                                        <PairIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                        {pair.name}
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
                 )}
 
                 {selectedKey && (
-                    <div className="mt-4 rounded-xl border border-border p-3">
-                        <div className="mb-2 text-sm font-semibold">Details für „{selectedName}"</div>
+                    <div className="mt-4 space-y-2 rounded-xl border border-border p-3">
+                        <div className="text-sm font-semibold">Details für „{selectedName}"</div>
                         <div className="flex flex-wrap gap-1.5">
                             {QUICK_AMOUNTS.map(q => (
                                 <button
@@ -190,19 +258,58 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                             <Input
                                 value={customAmount}
                                 onChange={e => setCustomAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
-                                placeholder="500g / 1kg …"
-                                className="h-8 w-28 text-sm"
+                                placeholder="Menge …"
+                                className="h-8 w-24 text-sm"
                                 inputMode="decimal"
                             />
                         </div>
+
+                        {unitOptions.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {unitOptions.map(u => (
+                                    <button
+                                        key={u}
+                                        type="button"
+                                        onClick={() => setSelectedUnit(prev => (prev === u ? '' : u))}
+                                        className={cn(
+                                            'rounded-full px-2.5 py-1 text-xs font-medium',
+                                            selectedUnit === u
+                                                ? 'bg-primary/15 text-primary ring-1 ring-primary/40'
+                                                : 'bg-muted text-muted-foreground',
+                                        )}
+                                    >
+                                        {u}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {selectedIsCustom && (
+                            <Select
+                                value={selectedCategory}
+                                onValueChange={v => setSelectedCategory(v as ShoppingCategoryId)}
+                            >
+                                <SelectTrigger className="h-9 text-sm">
+                                    <SelectValue placeholder="Kategorie wählen" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {orderedCategories.map(cat => (
+                                        <SelectItem key={cat.id} value={cat.id}>
+                                            {cat.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        )}
+
                         <Input
                             value={note}
                             onChange={e => setNote(e.target.value)}
                             placeholder="Notiz, z. B. Bio, Vollkorn … (optional)"
-                            className="mt-2 h-9 text-sm"
+                            className="h-9 text-sm"
                             maxLength={60}
                         />
-                        <Button className="mt-3 w-full bg-[#E85D66] hover:bg-[#E85D66]/90" onClick={handleAdd} disabled={saving}>
+                        <Button className="w-full bg-[#E85D66] hover:bg-[#E85D66]/90" onClick={handleAdd} disabled={saving}>
                             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Auf die Liste
                         </Button>
@@ -213,25 +320,24 @@ export function ShoppingSearchSheet({ list, openItems, boughtItems, open, onOpen
                     <div className="mt-4">
                         <div className="mb-1.5 text-xs font-medium text-muted-foreground">Zuletzt verwendet</div>
                         <div className="grid grid-cols-3 gap-2">
-                            {recent.map(item => (
-                                <button
-                                    key={item.catalog_key}
-                                    type="button"
-                                    onClick={() => handleSelect(item.catalog_key, item.name)}
-                                    className="flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl bg-[#6FA795]/70 px-2 py-2 text-white transition-transform active:scale-95"
-                                >
-                                    <span className="w-full truncate text-center text-xs font-semibold">{item.name}</span>
-                                </button>
-                            ))}
+                            {recent.map(item => {
+                                const RecentIcon = itemIcon(item.catalog_key, item.category);
+                                return (
+                                    <button
+                                        key={item.catalog_key}
+                                        type="button"
+                                        onClick={() => handleSelect(item.catalog_key, item.name, false, item.category)}
+                                        className="flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl bg-[#6FA795]/70 px-2 py-2 text-white transition-transform active:scale-95"
+                                    >
+                                        <RecentIcon className="h-5 w-5" strokeWidth={1.5} />
+                                        <span className="w-full truncate text-center text-xs font-semibold">{item.name}</span>
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
                 )}
             </SheetContent>
         </Sheet>
     );
-}
-
-/** Keep the stored unit simple: custom "500g" input stores amount 500 + base unit. */
-function customAmountUnit(baseUnit: string): string {
-    return baseUnit;
 }

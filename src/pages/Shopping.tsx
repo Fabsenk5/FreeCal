@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Pencil, Plus, Search, Share2, ShoppingCart, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Check, Pencil, Plus, Search, Share2, ShoppingCart, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     deleteShoppingList,
@@ -29,19 +29,32 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { CategorySection } from '@/components/shopping/CategorySection';
-import { formatAmount } from '@/data/shoppingCatalog';
+import { formatAmount, groupItemsByCategory } from '@/data/shoppingCatalog';
 import { ShoppingListCard } from '@/components/shopping/ShoppingListCard';
 import { ListFormDialog } from '@/components/shopping/ListFormDialog';
 import { ShareListDialog } from '@/components/shopping/ShareListDialog';
 import { ShoppingSearchSheet } from '@/components/shopping/ShoppingSearchSheet';
 import { ShoppingTile } from '@/components/shopping/ShoppingTile';
 import { PantryView } from '@/components/shopping/PantryView';
-import { categoryIcon } from '@/components/shopping/categoryIcons';
+import { itemIcon } from '@/components/shopping/categoryIcons';
 import { InitialAvatar } from '@/components/moodboards/InitialAvatar';
 import { cn } from '@/lib/utils';
 
 type Segment = 'lists' | 'pantry';
+type SortMode = 'aisle' | 'alpha' | 'recent';
+
+const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
+    { id: 'aisle', label: 'Nach Gang (Standard)' },
+    { id: 'alpha', label: 'Alphabetisch (A–Z)' },
+    { id: 'recent', label: 'Zuletzt hinzugefügt' },
+];
 
 /**
  * Shopping tab: Bring!-style lists ("Listen") + the shared household
@@ -240,21 +253,23 @@ function ListDetail({
     const buyMutation = useBuyShoppingItem(list);
     const reopenMutation = useReopenShoppingItem(list.id);
     const [showSearch, setShowSearch] = useState(false);
-    const [sortByCategory, setSortByCategory] = useState(true);
+    const [sortMode, setSortMode] = useState<SortMode>('aisle');
     const buyingId = buyMutation.isPending ? (buyMutation.variables?.id ?? null) : null;
 
-    const grouped = useMemo(() => {
-        const map = new Map<string, ShoppingItem[]>();
-        const source = sortByCategory
-            ? [...openItems].sort((a, b) => a.category.localeCompare(b.category))
-            : openItems;
-        for (const item of source) {
-            const group = map.get(item.category) || [];
-            group.push(item);
-            map.set(item.category, group);
+    const grouped = useMemo(
+        () => groupItemsByCategory(openItems, list.template),
+        [openItems, list.template],
+    );
+
+    const flatSortedItems = useMemo(() => {
+        if (sortMode === 'alpha') {
+            return [...openItems].sort((a, b) => a.name.localeCompare(b.name, 'de'));
         }
-        return [...map.entries()];
-    }, [openItems, sortByCategory]);
+        if (sortMode === 'recent') {
+            return [...openItems].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+        }
+        return openItems;
+    }, [openItems, sortMode]);
 
     const handleBuy = (item: ShoppingItem) => {
         buyMutation.mutate(item);
@@ -285,9 +300,25 @@ function ListDetail({
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" title="Liste sortieren" onClick={() => setSortByCategory(v => !v)}>
-                        <ArrowUpDown className="h-4 w-4" />
-                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Sortierung wählen">
+                                <ArrowUpDown className="h-4 w-4" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            {SORT_OPTIONS.map(option => (
+                                <DropdownMenuItem
+                                    key={option.id}
+                                    onClick={() => setSortMode(option.id)}
+                                    className="flex items-center justify-between gap-3"
+                                >
+                                    <span>{option.label}</span>
+                                    {sortMode === option.id && <Check className="h-3.5 w-3.5 text-primary" />}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                     <Button variant="ghost" size="icon" className="h-8 w-8" title="Teilen" onClick={onShare}>
                         <Share2 className="h-4 w-4" />
                     </Button>
@@ -317,16 +348,16 @@ function ListDetail({
                         Tippe unten auf „Ich brauche …", um neue Artikel hinzuzufügen.
                     </p>
                 </div>
-            ) : sortByCategory ? (
-                grouped.map(([categoryId, items]) => (
-                    <CategorySection key={categoryId} categoryId={categoryId} items={items} onBuy={handleBuy} busyId={buyingId} />
+            ) : sortMode === 'aisle' ? (
+                grouped.map(({ category, items }) => (
+                    <CategorySection key={category.id} categoryId={category.id} items={items} onBuy={handleBuy} busyId={buyingId} />
                 ))
             ) : (
                 <div className="grid grid-cols-3 gap-2">
-                    {openItems.map(item => (
+                    {flatSortedItems.map(item => (
                         <ShoppingTile
                             key={item.id}
-                            icon={categoryIcon(item.category)}
+                            icon={itemIcon(item.catalog_key, item.category)}
                             label={item.name}
                             sub={formatAmount(item)}
                             tone="open"
@@ -344,7 +375,7 @@ function ListDetail({
                         {recentPreview(boughtItems, openItems).map(item => (
                             <ShoppingTile
                                 key={item.catalog_key}
-                                icon={categoryIcon(item.category)}
+                                icon={itemIcon(item.catalog_key, item.category)}
                                 label={item.name}
                                 tone="muted"
                                 onClick={() => handleReopen(item)}
