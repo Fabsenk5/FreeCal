@@ -2,6 +2,13 @@ import { Request, Response } from 'express';
 import { supabaseAdmin } from '../db/supabaseAdmin';
 import { sendPushNotificationToUser } from '../utils/push';
 
+interface AuthRequest extends Request {
+    user?: {
+        id: string;
+        email?: string;
+    };
+}
+
 const MAX_TITLE_LENGTH = 200;
 const MAX_BODY_LENGTH = 1000;
 
@@ -13,9 +20,9 @@ const getEventIdsForUser = async (userId: string): Promise<string[]> => {
         supabaseAdmin.from('event_viewers').select('event_id').eq('user_id', userId),
     ]);
     const ids = [
-        ...(owned || []).map((e: any) => e.id),
-        ...(attending || []).map((e: any) => e.event_id),
-        ...(viewing || []).map((e: any) => e.event_id),
+        ...(owned || []).map((e: { id: string }) => e.id),
+        ...(attending || []).map((e: { event_id: string }) => e.event_id),
+        ...(viewing || []).map((e: { event_id: string }) => e.event_id),
     ];
     return [...new Set(ids)];
 };
@@ -24,7 +31,7 @@ const getEventIdsForUser = async (userId: string): Promise<string[]> => {
  * The sender may only push-notify users they have an accepted relationship
  * with or share at least one event with (as owner/attendee/viewer).
  */
-const canNotifyUser = async (senderId: string, targetId: string): Promise<boolean> => {
+const canNotifyUser = async (senderId: string, targetId: string, senderEventIds: string[]): Promise<boolean> => {
     try {
         const { data: rel } = await supabaseAdmin
             .from('relationships')
@@ -34,8 +41,6 @@ const canNotifyUser = async (senderId: string, targetId: string): Promise<boolea
             .maybeSingle();
 
         if (rel) return true;
-
-        const senderEventIds = await getEventIdsForUser(senderId);
         if (senderEventIds.length === 0) return false;
 
         const [{ data: owned }, { data: att }, { data: view }] = await Promise.all([
@@ -56,9 +61,9 @@ const isValidRelativeUrl = (url: string): boolean =>
     url.startsWith('/') && !url.startsWith('//');
 
 export const pushController = {
-    subscribe: async (req: Request, res: Response) => {
+    subscribe: async (req: AuthRequest, res: Response) => {
         try {
-            const user = (req as any).user;
+            const user = req.user;
             if (!user) return res.status(401).json({ message: 'Unauthorized' });
 
             const { endpoint, keys } = req.body;
@@ -68,7 +73,7 @@ export const pushController = {
 
             const { data: existingSub, error: fetchError } = await supabaseAdmin
                 .from('push_subscriptions')
-                .select('*')
+                .select('id')
                 .eq('user_id', user.id)
                 .eq('endpoint', endpoint);
 
@@ -87,15 +92,15 @@ export const pushController = {
             }
 
             res.status(201).json({ message: 'Subscribed' });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Push subscribe error:', error);
             res.status(500).json({ message: 'Failed to subscribe' });
         }
     },
 
-    testNotification: async (req: Request, res: Response) => {
+    testNotification: async (req: AuthRequest, res: Response) => {
         try {
-            const user = (req as any).user;
+            const user = req.user;
             if (!user) return res.status(401).json({ message: 'Unauthorized' });
 
             await sendPushNotificationToUser(user.id, {
@@ -110,9 +115,9 @@ export const pushController = {
         }
     },
 
-    sendNotification: async (req: Request, res: Response) => {
+    sendNotification: async (req: AuthRequest, res: Response) => {
         try {
-            const user = (req as any).user;
+            const user = req.user;
             if (!user) return res.status(401).json({ message: 'Unauthorized' });
 
             const { userIds, title, body, url } = req.body;
@@ -130,10 +135,18 @@ export const pushController = {
                 return res.status(400).json({ message: 'Only relative URLs (starting with /) are allowed' });
             }
 
-            // The sender must be related to (accepted) or share an event with EVERY target
-            const targetIds = userIds.filter((id: string) => id !== user.id);
-            for (const targetId of targetIds) {
-                if (typeof targetId !== 'string' || !(await canNotifyUser(user.id, targetId))) {
+            // Load sender's event IDs once and authorize all targets in parallel.
+            const targetIds = userIds.filter((id: unknown): id is string => typeof id === 'string' && id !== user.id);
+            if (userIds.some((id: unknown) => typeof id !== 'string')) {
+                return res.status(403).json({ message: 'Not authorized to notify one or more recipients' });
+            }
+
+            if (targetIds.length > 0) {
+                const senderEventIds = await getEventIdsForUser(user.id);
+                const checks = await Promise.all(
+                    targetIds.map((targetId) => canNotifyUser(user.id, targetId, senderEventIds)),
+                );
+                if (checks.some((allowed) => !allowed)) {
                     return res.status(403).json({ message: 'Not authorized to notify one or more recipients' });
                 }
             }

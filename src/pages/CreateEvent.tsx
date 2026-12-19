@@ -19,6 +19,9 @@ import { ScreenshotImportDialog } from '@/components/calendar/ScreenshotImportDi
 import { NativeCalendarImport } from '@/components/calendar/NativeCalendarImport';
 import { isNativeApp } from '@/lib/nativeBridge';
 import type { OCREventData } from '@/utils/calendarOCR';
+import { addHours, convertTo24Hour, formatDateForInput, suggestStartTime } from '@/utils/eventFormUtils';
+import { RecurrenceSection } from '@/components/calendar/event-form/RecurrenceSection';
+import { ParticipantsSection } from '@/components/calendar/event-form/ParticipantsSection';
 
 interface CreateEventProps {
   eventToEdit?: EventWithAttendees | null;
@@ -76,62 +79,8 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
   // Set when prefill data (Free Time Finder slot) was applied, so the
   // initialDate/today auto-prefill does not overwrite it on mount
   const prefillAppliedRef = useRef(false);
-
-  // Convert 12-hour time format to 24-hour
-  const convertTo24Hour = (time12: string): string => {
-    const match = time12.match(/(\d+):(\d+)\s*(AM|PM)/i);
-    if (!match) return '';
-
-    let hours = parseInt(match[1]);
-    const minutes = match[2];
-    const period = match[3].toUpperCase();
-
-    if (period === 'PM' && hours !== 12) {
-      hours += 12;
-    } else if (period === 'AM' && hours === 12) {
-      hours = 0;
-    }
-
-    return `${hours.toString().padStart(2, '0')}:${minutes}`;
-  };
-
-  // Helper: Format date for input type="date" (YYYY-MM-DD) using LOCAL time
-  const formatDateForInput = (date: Date): string => {
-    const offset = date.getTimezoneOffset();
-    const localDate = new Date(date.getTime() - (offset * 60 * 1000));
-    return localDate.toISOString().split('T')[0];
-  };
-
-  // Helper: Suggest appropriate start time based on current time
-  const suggestStartTime = (now: Date): string => {
-    const hour = now.getHours();
-    const minutes = now.getMinutes();
-
-    // Round up to next hour or half-hour
-    let suggestedHour = hour;
-    let suggestedMin = 0;
-
-    if (minutes > 45) {
-      suggestedHour = hour + 1;
-    } else if (minutes > 15) {
-      suggestedMin = 30;
-    }
-
-    // Cap at 23:30 to avoid overflow
-    if (suggestedHour >= 24) {
-      suggestedHour = 23;
-      suggestedMin = 30;
-    }
-
-    return `${String(suggestedHour).padStart(2, '0')}:${String(suggestedMin).padStart(2, '0')}`;
-  };
-
-  // Helper: Add hours to time string (HH:MM format)
-  const addHours = (timeStr: string, hours: number): string => {
-    const [h, m] = timeStr.split(':').map(Number);
-    const newHour = (h + hours) % 24;
-    return `${String(newHour).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  };
+  const startDateRef = useRef(startDate);
+  startDateRef.current = startDate;
 
   // FIXED: Load event data from prop when editing
   useEffect(() => {
@@ -230,7 +179,7 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     if (prefillAppliedRef.current) return;
 
     // Check if we already have a date set (from Free Time Finder or previous interaction)
-    const hasExistingDate = startDate && startDate !== '';
+    const hasExistingDate = startDateRef.current && startDateRef.current !== '';
     if (hasExistingDate) return;
 
     const now = new Date();
@@ -328,7 +277,7 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [title, notes, startDate, endDate, startTime, endTime, isAllDay, location, eventUrl, recurrenceType, recurrenceDays, recurrenceInterval, attendees, viewers, eventToEdit]);
+  }, [title, notes, startDate, endDate, startTime, endTime, isAllDay, location, travelTime, eventUrl, recurrenceType, recurrenceDays, recurrenceInterval, attendees, viewers, eventToEdit]);
 
   // Conflict Detection
   useEffect(() => {
@@ -399,25 +348,20 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
   // Auto-update end date when start date changes
   useEffect(() => {
     // Skip if editing event (preserve original dates)
-    if (eventToEdit) return;
+    if (eventToEdit || !startDate) return;
 
     // If user changes start date and end date is empty or before start date,
     // auto-update end date to match new start date
-    if (startDate && (!endDate || endDate < startDate)) {
-      setEndDate(startDate);
-    }
+    setEndDate((prev) => (!prev || prev < startDate ? startDate : prev));
   }, [startDate, eventToEdit]);
 
   // Auto-update end time when start time changes
   useEffect(() => {
     // Skip if editing event or all-day event
-    if (eventToEdit || isAllDay) return;
+    if (eventToEdit || isAllDay || !startTime) return;
 
     // If user sets start time and no end time yet, suggest +1 hour
-    if (startTime && !endTime) {
-      const endTimeSuggestion = addHours(startTime, 1);
-      setEndTime(endTimeSuggestion);
-    }
+    setEndTime((prev) => (prev ? prev : addHours(startTime, 1)));
   }, [startTime, isAllDay, eventToEdit]);
 
   // Pre-fill the form with a parsed ICS event.
@@ -1135,148 +1079,23 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
             <Switch id="all-day" checked={isAllDay} onCheckedChange={setIsAllDay} />
           </div>
 
-          {/* Recurrence toggle */}
-          <div className="flex items-center justify-between bg-card p-4 rounded-lg">
-            <Label htmlFor="recurrence" className="cursor-pointer">
-              Recurring event
-            </Label>
-            <Switch
-              id="recurrence"
-              checked={recurrenceType !== 'none'}
-              onCheckedChange={() =>
-                setRecurrenceType((prev) => (prev === 'none' ? 'daily' : 'none'))
-              }
-            />
-          </div>
+          <RecurrenceSection
+            recurrenceType={recurrenceType}
+            setRecurrenceType={setRecurrenceType}
+            recurrenceDays={recurrenceDays}
+            onToggleRecurrenceDay={toggleRecurrenceDay}
+            recurrenceInterval={recurrenceInterval}
+            setRecurrenceInterval={setRecurrenceInterval}
+            recurrenceEndDate={recurrenceEndDate}
+            setRecurrenceEndDate={setRecurrenceEndDate}
+            startDate={startDate}
+          />
 
-          {/* Recurrence options */}
-          {recurrenceType !== 'none' && (
-            <div className="space-y-3">
-              <div className="space-y-2">
-                <Label htmlFor="recurrence-type">Recurrence Pattern</Label>
-                <Select
-                  value={recurrenceType}
-                  onValueChange={(value: 'daily' | 'weekly' | 'monthly' | 'custom' | 'none') =>
-                    setRecurrenceType(value)
-                  }
-                >
-                  <SelectTrigger className="bg-card">
-                    <SelectValue placeholder="Select pattern" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="custom">Custom</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {recurrenceType === 'weekly' && (
-                <div className="space-y-2">
-                  <Label>Repeat on</Label>
-                  <div className="grid grid-cols-7 gap-1">
-                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => (
-                      <button
-                        key={index}
-                        type="button"
-                        onClick={() => toggleRecurrenceDay(index.toString())}
-                        className={`aspect-square rounded-lg transition-colors text-sm font-medium ${recurrenceDays.includes(index.toString())
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-card hover:bg-accent'
-                          }`}
-                      >
-                        {day}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {recurrenceType === 'custom' && (
-                <div className="bg-muted/50 p-4 rounded-lg">
-                  <div className="space-y-2">
-                    <Label htmlFor="interval">Repeat every (days)</Label>
-                    <Input
-                      id="interval"
-                      type="number"
-                      min="1"
-                      value={recurrenceInterval}
-                      onChange={(e) => setRecurrenceInterval(parseInt(e.target.value))}
-                      className="bg-card"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Recurrence End Date */}
-              <div className="space-y-2">
-                <Label htmlFor="recurrence-end">Ends by (optional)</Label>
-                <Input
-                  id="recurrence-end"
-                  type="date"
-                  className="bg-card"
-                  value={recurrenceEndDate}
-                  onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                  min={startDate}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave empty for no end date
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Share with (Unified) */}
-          <div className="space-y-2">
-            <Label>Share with</Label>
-            <p className="text-xs text-muted-foreground mb-2">
-              Tap to cycle: None → Visible To → Attendee
-            </p>
-            <div className="space-y-2">
-              {relationships.map((rel) => {
-                const status = sharingStatus[rel.profile.id] || 'none';
-
-                return (
-                  <button
-                    key={rel.id}
-                    type="button"
-                    onClick={() => toggleSharingStatus(rel.profile.id)}
-                    className="w-full flex items-center gap-3 p-3 bg-card rounded-lg hover:bg-accent transition-colors"
-                  >
-                    <div
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: rel.profile.calendar_color }}
-                    />
-                    <span className="flex-1 text-left text-sm">
-                      {rel.profile.display_name}
-                    </span>
-                    {status === 'viewer' && (
-                      <div className="flex items-center gap-1">
-                        <div className="w-5 h-5 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-xs">
-                          👁️
-                        </div>
-                        <span className="text-xs text-muted-foreground">Visible</span>
-                      </div>
-                    )}
-                    {status === 'attendee' && (
-                      <div className="flex items-center gap-1">
-                        <div className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs">
-                          ✓
-                        </div>
-                        <span className="text-xs text-foreground">Attendee</span>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-              {relationships.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-4">
-                  No relationships yet. Add connections in your profile.
-                </p>
-              )}
-            </div>
-          </div>
+          <ParticipantsSection
+            relationships={relationships}
+            sharingStatus={sharingStatus}
+            onToggleSharingStatus={toggleSharingStatus}
+          />
 
           {/* Location */}
           <div className="space-y-2">

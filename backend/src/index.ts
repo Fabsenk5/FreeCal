@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
 import * as dotenv from 'dotenv';
-import authRoutes from './routes/authRoutes';
 import apiRoutes from './routes/apiRoutes';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
@@ -83,7 +82,6 @@ app.use((req, res, next) => {
 });
 
 // Routes
-app.use('/api/auth', authRoutes);
 app.use('/api', apiRoutes);
 
 // Enhanced health endpoint with DB validation

@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
@@ -31,6 +31,7 @@ function Index() {
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<Date | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const deepLinkHandledRef = useRef(false);
 
   const handleEditEvent = (event: EventWithAttendees) => {
     console.log('Index: Setting event to edit:', event);
@@ -62,8 +63,11 @@ function Index() {
     setActiveTab('create');
   };
 
-  // Deep-linking: handle eventId and tab query params
+  // Deep-linking: handle eventId and tab query params once on mount
   useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    deepLinkHandledRef.current = true;
+
     const eventId = searchParams.get('eventId');
     const tab = searchParams.get('tab');
 
@@ -104,23 +108,24 @@ function Index() {
         }
 
         // Clean up the URL param
-        searchParams.delete('eventId');
-        setSearchParams(searchParams, { replace: true });
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('eventId');
+        setSearchParams(nextParams, { replace: true });
       })();
     }
 
     if (tab) {
       // Legacy deep links (?tab=freetime, ?tab=boards) land on the Features hub.
       const legacyTab = tab === 'freetime' || tab === 'boards' ? 'features' : tab;
-      const validTabs: ActiveTab[] = ['calendar', 'create', 'worldmap', 'shopping', 'features', 'profile'];
-      if (validTabs.includes(legacyTab as ActiveTab)) {
+      if (VALID_TABS.includes(legacyTab as ActiveTab)) {
         setActiveTab(legacyTab as ActiveTab);
       }
       // Clean up the URL param
-      searchParams.delete('tab');
-      setSearchParams(searchParams, { replace: true });
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
     }
-  }, []); // Run once on mount
+  }, [searchParams, setSearchParams]);
 
   // Tab-switch requests from embedded pages (e.g. the Free Time Finder's
   // "create from slot" flow dispatches 'freecal:switch-tab')
