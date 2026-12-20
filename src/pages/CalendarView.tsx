@@ -1,7 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { InviteInbox } from '@/components/notifications/InviteInbox';
 import { MonthView } from '@/components/calendar/MonthView';
@@ -9,11 +8,14 @@ import { CalendarToolbar, type CalendarPersonOption, type CalendarSearchHit } fr
 import { EventDetailsDialog } from '@/components/calendar/EventDetailsDialog';
 import { useEvents, buildEventsQueryOptions } from '@/hooks/useEvents';
 import { useCalendarRealtime } from '@/hooks/useCalendarRealtime';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useRelationships } from '@/hooks/useRelationships';
 import { formatDate } from '@/utils/dateUtils';
 import { EventCard } from '@/components/calendar/EventCard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { PullToRefreshIndicator } from '@/components/ui/PullToRefreshIndicator';
 import { deleteEvent, excludeOccurrence, searchEventsGlobal, EventWithAttendees } from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -125,7 +127,7 @@ export function CalendarView({
   onQuickCreate?: (date: Date) => void;
   initialDate?: Date | null;
 }) {
-  const navigate = useNavigate();
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [currentDate, setCurrentDate] = useState(initialDate || new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate || new Date());
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -163,9 +165,19 @@ export function CalendarView({
     [birthdayEvents, viewStart, viewEnd]
   );
 
-  const { relationships, loading: relLoading } = useRelationships();
+  const { relationships, loading: relLoading, refreshRelationships } = useRelationships();
   const { profile, user } = useAuth();
   const queryClient = useQueryClient();
+
+  const { pullDistance, refreshing } = usePullToRefresh({
+    containerRef: scrollContainerRef,
+    onRefresh: async () => {
+      refreshEvents();
+      refreshRelationships();
+      await queryClient.refetchQueries({ queryKey: ['events'], type: 'active' });
+    },
+    enabled: !loading && !relLoading,
+  });
 
   // Live Supabase Realtime sync (+ automatic fallback polling) for events & relationships.
   const { syncStatus } = useCalendarRealtime(user?.id);
@@ -409,15 +421,44 @@ export function CalendarView({
 
   if (loading || relLoading) {
     return (
-      <div className="flex flex-col h-screen bg-background items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary mb-4" />
-        <p className="text-muted-foreground">Loading your calendar...</p>
+      <div className="flex flex-col h-[100dvh] bg-background">
+        <MobileHeader title="FreeCal" />
+        <div className="flex-1 overflow-y-auto px-4 pb-24 pt-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-2">
+              <Skeleton className="h-9 w-[132px] rounded-lg" />
+              <Skeleton className="h-9 w-[92px] rounded-lg" />
+            </div>
+            <div className="flex gap-1">
+              <Skeleton className="h-9 w-9 rounded-lg" />
+              <Skeleton className="h-9 w-9 rounded-lg" />
+              <Skeleton className="h-9 w-9 rounded-lg" />
+            </div>
+          </div>
+          <div className="rounded-xl bg-card p-4 space-y-2 shadow-sm">
+            <div className="grid grid-cols-7 gap-2 mb-3">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <Skeleton key={i} className="h-4 w-full" />
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-2">
+              {Array.from({ length: 35 }).map((_, i) => (
+                <Skeleton key={i} className="aspect-square w-full rounded-lg" />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2 pt-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-20 w-full rounded-xl" />
+            <Skeleton className="h-20 w-full rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col h-[100dvh] bg-background">
       <MobileHeader
         title="FreeCal"
         rightAction={
@@ -453,19 +494,12 @@ export function CalendarView({
                 </div>
               ))}
             </div>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => navigate('/feature-wishlist')}
-              className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white border-0 text-xs h-7 px-2"
-            >
-              Wishlist
-            </Button>
           </div>
         }
       />
 
-      <div className="flex-1 overflow-y-auto pb-20 px-4">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24 px-4">
+        <PullToRefreshIndicator pullDistance={pullDistance} refreshing={refreshing} />
         <ValentineCountdown />
         <BirthdayCountdown />
 
@@ -513,21 +547,41 @@ export function CalendarView({
 
         {selectedDate && (
           <div className="mt-6">
+            <div className="flex items-center justify-between gap-2 px-1 mb-3">
+              <h2 className="text-sm font-semibold text-muted-foreground">
+                {formatDate(selectedDate)}
+              </h2>
+              {onQuickCreate && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs gap-1"
+                  onClick={() => onQuickCreate(selectedDate)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Termin
+                </Button>
+              )}
+            </div>
             {sortedSelectedDateEvents.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 px-4">
-                <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-3">
-                  <span className="text-3xl">📅</span>
+              <div className="flex flex-col items-center justify-center py-10 px-4 rounded-xl border border-dashed border-border">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-2.5">
+                  <span className="text-2xl">📅</span>
                 </div>
-                <p className="text-sm font-medium text-foreground mb-1">No events</p>
-                <p className="text-xs text-muted-foreground text-center">
-                  You have no events scheduled for {formatDate(selectedDate)}
+                <p className="text-sm font-medium text-foreground mb-1">Keine Termine</p>
+                <p className="text-xs text-muted-foreground text-center mb-3">
+                  Am {formatDate(selectedDate)} steht noch nichts an.
                 </p>
+                {onQuickCreate && (
+                  <Button size="sm" className="h-8 text-xs" onClick={() => onQuickCreate(selectedDate)}>
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Termin hinzufügen
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
-                <h2 className="text-sm font-semibold text-muted-foreground px-1 mb-3">
-                  {formatDate(selectedDate)}
-                </h2>
                 {sortedSelectedDateEvents.map((e) => {
                   const status = myAttendanceById.get(e.id) ?? null;
                   return (

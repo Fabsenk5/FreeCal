@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpDown, Check, Pencil, Plus, Search, Share2, ShoppingCart, Trash2, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -18,6 +19,8 @@ import {
     useShoppingRealtime,
     useUpdateShoppingItem,
 } from '@/hooks/useShopping';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { PullToRefreshIndicator } from '@/components/ui/PullToRefreshIndicator';
 import { useAuth } from '@/contexts/AuthContext';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { Button } from '@/components/ui/button';
@@ -95,6 +98,8 @@ function readInitialSortMode(): SortMode {
  */
 export function Shopping() {
     const { user } = useAuth();
+    const queryClient = useQueryClient();
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const { syncStatus } = useShoppingRealtime(user?.id);
     const { isOnline, pendingCount } = useOfflineSync();
     const { lists, loading: listsLoading, refreshLists } = useShoppingLists();
@@ -132,6 +137,20 @@ export function Shopping() {
         refreshPantry();
     };
 
+    const { pullDistance, refreshing } = usePullToRefresh({
+        containerRef: scrollContainerRef,
+        onRefresh: async () => {
+            refreshLists();
+            refreshPantry();
+            await Promise.all([
+                queryClient.refetchQueries({ queryKey: ['shopping-lists'], type: 'active' }),
+                queryClient.refetchQueries({ queryKey: ['shopping-items'], type: 'active' }),
+                queryClient.refetchQueries({ queryKey: ['pantry'], type: 'active' }),
+            ]);
+        },
+        enabled: isOnline,
+    });
+
     const handleDelete = async () => {
         if (!deletingList) return;
         try {
@@ -147,7 +166,7 @@ export function Shopping() {
     };
 
     return (
-        <div className="flex h-screen flex-col bg-background">
+        <div className="flex h-[100dvh] flex-col bg-background">
             <MobileHeader
                 title="Einkauf"
                 showBack={!!selectedList}
@@ -222,7 +241,8 @@ export function Shopping() {
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 pb-24 pt-3">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-4 pb-24 pt-3">
+                <PullToRefreshIndicator pullDistance={pullDistance} refreshing={refreshing} />
                 {segment === 'pantry' ? (
                     <PantryView pantry={pantry} loading={pantryLoading} lists={lists} onChanged={handleChanged} />
                 ) : selectedList ? (

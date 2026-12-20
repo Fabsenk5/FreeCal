@@ -34,6 +34,7 @@ import {
     subscribeOfflineQueue,
 } from '@/lib/offlineQueue';
 import { supabase } from '@/lib/supabase';
+import { triggerHaptic } from '@/lib/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 
@@ -420,6 +421,7 @@ export function useBuyShoppingItem(list: ShoppingListSummary) {
             }
         },
         onMutate: async (item) => {
+            triggerHaptic(12);
             await Promise.all([
                 queryClient.cancelQueries({ queryKey: ['shopping-items', list.id] }),
                 queryClient.cancelQueries({ queryKey: ['shopping-lists'] }),
@@ -531,6 +533,7 @@ export function useReopenShoppingItem(listId: string) {
             }
         },
         onMutate: async (item) => {
+            triggerHaptic(12);
             await Promise.all([
                 queryClient.cancelQueries({ queryKey: ['shopping-items', listId] }),
                 queryClient.cancelQueries({ queryKey: ['shopping-lists'] }),
@@ -761,6 +764,7 @@ export function useDeleteShoppingItem(listId: string) {
             }
         },
         onMutate: async (item) => {
+            triggerHaptic(12);
             await Promise.all([
                 queryClient.cancelQueries({ queryKey: ['shopping-items', listId] }),
                 queryClient.cancelQueries({ queryKey: ['shopping-lists'] }),

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Mail, Loader2, LogOut, BellRing } from 'lucide-react';
+import { Mail, Loader2, LogOut, BellRing, Moon, Sun, Monitor } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
@@ -17,9 +17,13 @@ import { AdminPanel } from '@/components/profile/AdminPanel';
 import { DataExport } from '@/components/profile/DataExport';
 import { AdminBirthdayToggle, AdminValentineToggle } from '@/components/profile/AdminDevToggles';
 import { RelationshipsSection } from '@/components/profile/RelationshipsSection';
+import { PwaInstallCard } from '@/components/pwa/PwaLifecycle';
+import { useTheme, type ThemeMode } from '@/contexts/ThemeContext';
+import { cn } from '@/lib/utils';
 
 export function Profile() {
   const { profile, user, updateProfile, signOut, updatePassword } = useAuth();
+  const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const { relationships, loading: relLoading, refreshRelationships } = useRelationships();
   const navigate = useNavigate();
 
@@ -158,7 +162,7 @@ export function Profile() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col h-[100dvh] bg-background">
       <MobileHeader
         title="Profile"
         rightAction={
@@ -196,6 +200,39 @@ export function Profile() {
           <div className="bg-card rounded-xl p-4 mb-4">
             <h3 className="text-sm font-semibold mb-3">Your Calendar Color</h3>
             <ColorPicker currentColor={calendarColor} onColorChange={handleColorChange} />
+          </div>
+
+          {/* Theme switcher */}
+          <div className="bg-card rounded-xl p-4 mb-4">
+            <h3 className="text-sm font-semibold mb-3">Erscheinungsbild</h3>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1">
+              {(
+                [
+                  { id: 'dark', label: 'Dunkel', Icon: Moon },
+                  { id: 'light', label: 'Hell', Icon: Sun },
+                  { id: 'system', label: 'System', Icon: Monitor },
+                ] as Array<{ id: ThemeMode; label: string; Icon: typeof Moon }>
+              ).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setThemeMode(id)}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors',
+                    themeMode === id
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mb-4">
+            <PwaInstallCard />
           </div>
 
           {/* Personal settings */}

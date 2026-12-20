@@ -160,6 +160,8 @@
   /* Mobile Specific */
   --bottom-nav-height: 4rem;
   --mobile-header-height: 3.5rem;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* Shadows */
   --shadow-elegant: 0 4px 20px -4px hsl(var(--primary) / 0.2);
@@ -205,6 +207,48 @@
   --sidebar-accent-foreground: 210 40% 98%;
   --sidebar-border: 217 10% 20%;
   --sidebar-ring: 217 91% 60%;
+}
+
+.light {
+  --background: 210 20% 98%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --primary: 217 91% 54%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 214 32% 93%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 214 32% 93%;
+  --muted-foreground: 215 16% 42%;
+  --accent: 214 32% 91%;
+  --accent-foreground: 222 47% 11%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 214 25% 86%;
+  --input: 214 25% 86%;
+  --ring: 217 91% 54%;
+  --sidebar-background: 210 20% 98%;
+  --sidebar-foreground: 215 16% 42%;
+  --sidebar-primary: 217 91% 54%;
+  --sidebar-primary-foreground: 210 40% 98%;
+  --sidebar-accent: 214 32% 93%;
+  --sidebar-accent-foreground: 222 47% 11%;
+  --sidebar-border: 214 25% 86%;
+  --sidebar-ring: 217 91% 54%;
+}
+
+html,
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+nav {
+  -webkit-tap-highlight-color: transparent;
 }
 
 @layer base {

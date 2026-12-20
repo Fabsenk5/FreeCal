@@ -324,7 +324,7 @@ export function WorldMap() {
     }
 
     return (
-        <div className="flex flex-col h-screen bg-background">
+        <div className="flex flex-col h-[100dvh] bg-background">
             <MobileHeader title="World Map" />
 
             {/* Search and Filter Bar */}

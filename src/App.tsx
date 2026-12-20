@@ -6,9 +6,11 @@ import { router } from "./routes";
 import { createQueryClient } from "./lib/queryClient";
 import { attachQueryPersistence, hydrateQueryCache } from "./lib/queryPersistence";
 import { AuthProvider } from "./contexts/AuthContext";
+import { ThemeProvider } from "./contexts/ThemeContext";
 import { ValentineProvider, useValentineMode } from "./contexts/ValentineContext";
 import { BirthdayProvider, useBirthdayMode } from "./contexts/BirthdayContext";
 import { RelationshipRequestModal } from "./components/notifications/RelationshipRequestModal";
+import { PwaLifecycle } from "./components/pwa/PwaLifecycle";
 import { Toaster } from "./components/ui/sonner";
 
 // Load seasonal overlays only while their respective event window is active.
@@ -56,20 +58,23 @@ const App = () => {
   }, [queryClient]);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <ValentineProvider>
-          <BirthdayProvider>
-            <div className="min-h-screen">
-              <RouterProvider router={router} />
-              <RelationshipRequestModal />
-              <SeasonalOverlays />
-              <Toaster />
-            </div>
-          </BirthdayProvider>
-        </ValentineProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ValentineProvider>
+            <BirthdayProvider>
+              <div className="min-h-screen min-h-[100dvh]">
+                <RouterProvider router={router} />
+                <RelationshipRequestModal />
+                <SeasonalOverlays />
+                <PwaLifecycle />
+                <Toaster />
+              </div>
+            </BirthdayProvider>
+          </ValentineProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 };
 

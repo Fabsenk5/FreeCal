@@ -5,6 +5,8 @@ import { Loader2 } from 'lucide-react';
 import { BottomNav } from '@/components/calendar/BottomNav';
 import { CalendarView } from './CalendarView';
 import { EventWithAttendees } from '@/hooks/useEvents';
+import { useShoppingLists } from '@/hooks/useShopping';
+import { useRelationshipRequests } from '@/hooks/useRelationshipRequests';
 import { supabase } from '@/lib/supabase';
 
 // Lazy-load secondary tabs so the initial calendar bundle stays lean.
@@ -33,6 +35,10 @@ function Index() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const deepLinkHandledRef = useRef(false);
+  const { lists: shoppingLists } = useShoppingLists();
+  const { pendingRequests } = useRelationshipRequests();
+  const totalOpenShopping = shoppingLists.reduce((sum, l) => sum + (l.open_count || 0), 0);
+  const pendingRequestsCount = pendingRequests.length;
 
   useEffect(() => {
     if (activeTab === 'shopping') setHasVisitedShopping(true);
@@ -186,7 +192,12 @@ function Index() {
           {renderSecondaryTab()}
         </Suspense>
       )}
-      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} />
+      <BottomNav
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        shoppingBadge={totalOpenShopping}
+        profileBadge={pendingRequestsCount}
+      />
     </div>
   );
 }
