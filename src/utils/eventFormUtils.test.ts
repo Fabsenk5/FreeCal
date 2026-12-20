@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import type { EventWithAttendees } from '@/lib/api';
 import {
   addHours,
+  addMinutesToDateTime,
   convertTo24Hour,
   findConflictingEvents,
   formatDateForInput,
+  getQuickDateOffset,
   suggestStartTime,
 } from './eventFormUtils';
 
@@ -70,6 +72,28 @@ describe('eventFormUtils', () => {
     it('adds hours and wraps around midnight', () => {
       expect(addHours('09:30', 2)).toBe('11:30');
       expect(addHours('23:15', 2)).toBe('01:15');
+    });
+  });
+
+  describe('addMinutesToDateTime', () => {
+    it('computes same-day end times and handles midnight rollover', () => {
+      expect(addMinutesToDateTime('2026-06-10', '09:30', 30)).toEqual({
+        endDate: '2026-06-10',
+        endTime: '10:00',
+      });
+      expect(addMinutesToDateTime('2026-06-10', '23:00', 120)).toEqual({
+        endDate: '2026-06-11',
+        endTime: '01:00',
+      });
+    });
+  });
+
+  describe('getQuickDateOffset', () => {
+    it('computes local YYYY-MM-DD offsets cleanly', () => {
+      const base = new Date(2026, 5, 10); // June 10, 2026
+      expect(getQuickDateOffset(0, base)).toBe('2026-06-10');
+      expect(getQuickDateOffset(1, base)).toBe('2026-06-11');
+      expect(getQuickDateOffset(7, base)).toBe('2026-06-17');
     });
   });
 

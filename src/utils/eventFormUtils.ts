@@ -59,6 +59,31 @@ export function addHours(timeStr: string, hours: number): string {
   return `${String(newHour).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/**
+ * Compute end date ("YYYY-MM-DD") and end time ("HH:MM") by adding minutes to
+ * a local start date/time, rolling over midnight cleanly.
+ */
+export function addMinutesToDateTime(
+  startDate: string,
+  startTime: string,
+  durationMinutes: number,
+): { endDate: string; endTime: string } {
+  const start = new Date(`${startDate}T${startTime}`);
+  if (Number.isNaN(start.getTime())) {
+    return { endDate: startDate, endTime: startTime };
+  }
+  const end = new Date(start.getTime() + durationMinutes * 60_000);
+  const hh = String(end.getHours()).padStart(2, '0');
+  const mm = String(end.getMinutes()).padStart(2, '0');
+  return { endDate: formatDateForInput(end), endTime: `${hh}:${mm}` };
+}
+
+/** Return local "YYYY-MM-DD" offset by `daysOffset` days from `base` (default: today). */
+export function getQuickDateOffset(daysOffset: number, base: Date = new Date()): string {
+  const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + daysOffset);
+  return formatDateForInput(target);
+}
+
 export interface EventConflict {
   event: EventWithAttendees;
   conflictingUserIds: string[];

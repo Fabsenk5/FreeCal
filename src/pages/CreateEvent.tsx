@@ -1,49 +1,136 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  Car,
+  ChevronDown,
+  Clock,
+  Link2,
+  Loader2,
+  MapPin,
+  Repeat,
+  StickyNote,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useRelationships } from '@/hooks/useRelationships';
 import { useEvents } from '@/hooks/useEvents';
-import { Calendar, Loader2, AlertTriangle } from 'lucide-react';
-import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { createEvent, updateEvent, EventWithAttendees } from '@/lib/api';
 import { ParsedEvent } from '@/utils/icsParser';
 import type { OCREventData } from '@/utils/calendarOCR';
 import {
   addHours,
+  addMinutesToDateTime,
   convertTo24Hour,
   findConflictingEvents,
   formatDateForInput,
+  getQuickDateOffset,
   suggestStartTime,
   type EventConflict,
 } from '@/utils/eventFormUtils';
-import { RecurrenceSection } from '@/components/calendar/event-form/RecurrenceSection';
+import { RecurrenceSection, type RecurrenceType } from '@/components/calendar/event-form/RecurrenceSection';
 import { ParticipantsSection } from '@/components/calendar/event-form/ParticipantsSection';
 import { ImportSection } from '@/components/calendar/event-form/ImportSection';
+import { triggerHaptic } from '@/lib/haptics';
+import { cn } from '@/lib/utils';
+
+type DetailKey = 'recurrence' | 'location' | 'notes' | 'travel' | 'url';
+type SharingRole = 'attendee' | 'viewer' | 'none';
+
+const ALL_DETAIL_KEYS: DetailKey[] = ['recurrence', 'location', 'notes', 'travel', 'url'];
+
+const DURATION_CHIPS: Array<{ minutes: number; label: string }> = [
+  { minutes: 30, label: '30m' },
+  { minutes: 60, label: '1h' },
+  { minutes: 120, label: '2h' },
+  { minutes: 180, label: '3h' },
+];
+
+const TRAVEL_OPTIONS: Array<{ value: number | null; label: string }> = [
+  { value: null, label: 'Keine' },
+  { value: 10, label: '10m' },
+  { value: 15, label: '15m' },
+  { value: 30, label: '30m' },
+  { value: 45, label: '45m' },
+  { value: 60, label: '1h' },
+  { value: 120, label: '2h' },
+];
+
+const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
+  none: 'Wiederholen',
+  daily: 'Täglich',
+  weekly: 'Wöchentlich',
+  monthly: 'Monatlich',
+  custom: 'Benutzerdef.',
+};
 
 interface CreateEventProps {
   eventToEdit?: EventWithAttendees | null;
   onEventSaved?: (savedEvent?: { start_time: string }) => void;
-  initialDate?: Date | null; // NEW: Pre-fill date from calendar selection
+  initialDate?: Date | null;
 }
 
 export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEventProps) {
   const { user, profile } = useAuth();
   const { relationships, loading: relLoading } = useRelationships();
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const locationInputRef = useRef<HTMLInputElement>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventColor, setEventColor] = useState<string>(profile?.calendar_color || 'hsl(217, 91%, 60%)');
   const [notes, setNotes] = useState<string>('');
-  const [attendees, setAttendees] = useState<string[]>([]);
-  const [viewers, setViewers] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [isAllDay, setIsAllDay] = useState(false);
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>('none');
+  const [recurrenceInterval, setRecurrenceInterval] = useState(1);
+  const [recurrenceDays, setRecurrenceDays] = useState<string[]>([]);
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+  const [location, setLocation] = useState<string>('');
+  const [travelTime, setTravelTime] = useState<number | null>(null);
+  const [eventUrl, setEventUrl] = useState<string>('');
+  const [isTentative, setIsTentative] = useState(false);
+  const [alerts, setAlerts] = useState<string[]>([]);
+  const [sharingStatus, setSharingStatus] = useState<Record<string, SharingRole>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [conflictingEvents, setConflictingEvents] = useState<EventConflict[]>([]);
+  const [importedTimezone, setImportedTimezone] = useState<string | null>(null);
+  const [openDetails, setOpenDetails] = useState<Set<DetailKey>>(() => new Set());
+
+  const prefillAppliedRef = useRef(false);
+  const startDateRef = useRef(startDate);
+  startDateRef.current = startDate;
+
+  // Single source of truth for attendees/viewers (fixes stale conflict checks & drafts).
+  const activeAttendeeIds = useMemo(
+    () =>
+      Object.entries(sharingStatus)
+        .filter(([, status]) => status === 'attendee')
+        .map(([id]) => id),
+    [sharingStatus],
+  );
+  const activeViewerIds = useMemo(
+    () =>
+      Object.entries(sharingStatus)
+        .filter(([, status]) => status === 'viewer')
+        .map(([id]) => id),
+    [sharingStatus],
+  );
+
   const conflictRange = useMemo(() => {
     const base = startDate ? new Date(`${startDate}T00:00:00`) : (initialDate || new Date());
     const startMs = Number.isNaN(base.getTime()) ? Date.now() : base.getTime();
@@ -54,283 +141,338 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     return { rangeStart, rangeEnd };
   }, [startDate, endDate, initialDate]);
   const { events } = useEvents(conflictRange);
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
-  const [isAllDay, setIsAllDay] = useState(false);
-  const [recurrenceType, setRecurrenceType] = useState<'daily' | 'weekly' | 'monthly' | 'custom' | 'none'>('none');
-  const [recurrenceInterval, setRecurrenceInterval] = useState(1);
-  const [recurrenceDays, setRecurrenceDays] = useState<string[]>([]);
-  const [recurrenceEndDate, setRecurrenceEndDate] = useState<string>('');
-  const [saving, setSaving] = useState(false);
-  const [location, setLocation] = useState<string>('');
-  const [travelTime, setTravelTime] = useState<number | null>(null);
-  const [eventUrl, setEventUrl] = useState<string>('');
-  const [isTentative, setIsTentative] = useState(false);
-  const [alerts, setAlerts] = useState<string[]>([]);
-  const [sharingStatus, setSharingStatus] = useState<Record<string, 'attendee' | 'viewer' | 'none'>>({});
-  const [attendeeStatuses, setAttendeeStatuses] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [conflictingEvents, setConflictingEvents] = useState<EventConflict[]>([]);
-  const [importedTimezone, setImportedTimezone] = useState<string | null>(null);
-  // Set when prefill data (Free Time Finder slot) was applied, so the
-  // initialDate/today auto-prefill does not overwrite it on mount
-  const prefillAppliedRef = useRef(false);
-  const startDateRef = useRef(startDate);
-  startDateRef.current = startDate;
 
-  // FIXED: Load event data from prop when editing
+  // Load event data when editing
   useEffect(() => {
-    if (eventToEdit) {
-      console.log('CreateEvent: Loading event to edit:', eventToEdit);
+    if (!eventToEdit) return;
 
-      setEditingEventId(eventToEdit.id);
-      setTitle(eventToEdit.title);
+    setEditingEventId(eventToEdit.id);
+    setTitle(eventToEdit.title);
 
-      const start = new Date(eventToEdit.start_time);
-      const end = new Date(eventToEdit.end_time);
+    const start = new Date(eventToEdit.start_time);
+    const end = new Date(eventToEdit.end_time);
 
-      // Local date AND local time (no UTC date shift)
-      setStartDate(formatDateForInput(start));
-      setStartTime(start.toTimeString().slice(0, 5));
-      setEndDate(formatDateForInput(end));
-      setEndTime(end.toTimeString().slice(0, 5));
-      setIsAllDay(eventToEdit.is_all_day);
-      setRecurrenceType(eventToEdit.recurrence_type);
-      setRecurrenceDays(eventToEdit.recurrence_days || []);
-      setRecurrenceInterval(eventToEdit.recurrence_interval || 1);
-      setRecurrenceEndDate(eventToEdit.recurrence_end_date ? eventToEdit.recurrence_end_date.split('T')[0] : '');
-      setAttendees(eventToEdit.attendees || []);
-      setViewers(eventToEdit.viewers || []);
+    setStartDate(formatDateForInput(start));
+    setStartTime(start.toTimeString().slice(0, 5));
+    setEndDate(formatDateForInput(end));
+    setEndTime(end.toTimeString().slice(0, 5));
+    setIsAllDay(eventToEdit.is_all_day);
+    setRecurrenceType(eventToEdit.recurrence_type);
+    setRecurrenceDays(eventToEdit.recurrence_days || []);
+    setRecurrenceInterval(eventToEdit.recurrence_interval || 1);
+    setRecurrenceEndDate(
+      eventToEdit.recurrence_end_date ? eventToEdit.recurrence_end_date.split('T')[0] : '',
+    );
 
-      // Build unified sharing status from attendees and viewers
-      const status: Record<string, 'attendee' | 'viewer' | 'none'> = {};
-      (eventToEdit.attendees || []).forEach(id => { status[id] = 'attendee'; });
-      (eventToEdit.viewers || []).forEach(id => { status[id] = 'viewer'; });
-      setSharingStatus(status);
+    const status: Record<string, SharingRole> = {};
+    (eventToEdit.attendees || []).forEach((id) => { status[id] = 'attendee'; });
+    (eventToEdit.viewers || []).forEach((id) => { status[id] = 'viewer'; });
+    setSharingStatus(status);
 
-      // Load attendee statuses
-      const statuses: Record<string, string> = {};
-      (eventToEdit.attendees_details || []).forEach(d => {
-        statuses[d.userId] = d.status;
-      });
-      setAttendeeStatuses(statuses);
+    setEventColor(
+      eventToEdit.color || eventToEdit.creator_color || profile?.calendar_color || 'hsl(217, 91%, 60%)',
+    );
+    setNotes(eventToEdit.description || '');
+    setLocation(eventToEdit.location || '');
+    setTravelTime(eventToEdit.travel_time ? Number(eventToEdit.travel_time) || null : null);
+    setEventUrl(eventToEdit.url || '');
+    setIsTentative(eventToEdit.is_tentative || false);
 
-      setEventColor(eventToEdit.color || eventToEdit.creator_color || profile?.calendar_color || 'hsl(217, 91%, 60%)');
-      setNotes(eventToEdit.description || '');
-      setLocation(eventToEdit.location || '');
-      // travel_time is typed as string on EventWithAttendees; the form keeps a number.
-      setTravelTime(eventToEdit.travel_time ? Number(eventToEdit.travel_time) || null : null);
-      setEventUrl(eventToEdit.url || '');
-      setIsTentative(eventToEdit.is_tentative || false);
-
-      toast.info('Editing event', {
-        description: 'Update the details below and save your changes.',
-      });
-    }
+    toast.info('Termin wird bearbeitet', {
+      description: 'Ändere die Details und tippe auf Speichern.',
+    });
   }, [eventToEdit, profile?.calendar_color]);
 
-  // NEW: Listen for Free Time Finder slot data
+  // Listen for Free Time Finder slot prefill
   useEffect(() => {
     const handlePrefill = () => {
       const prefillData = localStorage.getItem('prefillEventData');
-      if (prefillData) {
-        try {
-          const data = JSON.parse(prefillData);
-          setStartDate(data.date);
-          setEndDate(data.date);
-          // Accept both 12h ('2:30 PM', legacy) and 24h ('14:30') time strings
-          const to24Hour = (t: string) => (/am|pm/i.test(t) ? convertTo24Hour(t) : t);
-          setStartTime(to24Hour(data.startTime));
-          setEndTime(to24Hour(data.endTime));
-          setAttendees(data.attendees || []);
-          // Mirror prefilled attendees into sharingStatus (the source of
-          // truth for saving) so they are actually pre-selected in the UI
-          const sharing: Record<string, 'attendee' | 'viewer' | 'none'> = {};
-          (data.attendees || []).forEach((id: string) => { sharing[id] = 'attendee'; });
-          setSharingStatus(sharing);
-          prefillAppliedRef.current = true;
-
-          localStorage.removeItem('prefillEventData');
-          toast.success('Event details pre-filled from free time slot');
-        } catch (error) {
-          console.error('Error parsing prefill data:', error);
-        }
+      if (!prefillData) return;
+      try {
+        const data = JSON.parse(prefillData) as {
+          date: string;
+          startTime: string;
+          endTime: string;
+          attendees?: string[];
+        };
+        setStartDate(data.date);
+        setEndDate(data.date);
+        const to24Hour = (t: string) => (/am|pm/i.test(t) ? convertTo24Hour(t) : t);
+        setStartTime(to24Hour(data.startTime));
+        setEndTime(to24Hour(data.endTime));
+        const sharing: Record<string, SharingRole> = {};
+        (data.attendees || []).forEach((id: string) => { sharing[id] = 'attendee'; });
+        setSharingStatus(sharing);
+        prefillAppliedRef.current = true;
+        localStorage.removeItem('prefillEventData');
+        toast.success('Zeitslot aus Free Time Finder übernommen');
+      } catch (error) {
+        console.error('Error parsing prefill data:', error);
       }
     };
 
-    // Check on mount
     handlePrefill();
-
-    // Listen for custom event
     window.addEventListener('navigateToCreateEvent', handlePrefill);
     return () => window.removeEventListener('navigateToCreateEvent', handlePrefill);
   }, []);
 
-  // NEW: Smart date/time prefilling from initialDate or today
+  // Smart date/time prefill from initialDate or today
   useEffect(() => {
-    // Only run for new events (not editing)
-    if (eventToEdit) return;
-
-    // Don't overwrite Free Time Finder prefill data applied on mount
-    if (prefillAppliedRef.current) return;
-
-    // Check if we already have a date set (from Free Time Finder or previous interaction)
-    const hasExistingDate = startDateRef.current && startDateRef.current !== '';
-    if (hasExistingDate) return;
+    if (eventToEdit || prefillAppliedRef.current || startDateRef.current) return;
 
     const now = new Date();
+    const baseDate = initialDate || now;
+    const dateStr = formatDateForInput(baseDate);
+    setStartDate(dateStr);
+    setEndDate(dateStr);
 
-    if (initialDate) {
-      // Use provided initial date from calendar selection
-      const dateStr = formatDateForInput(initialDate);
-      setStartDate(dateStr);
-      setEndDate(dateStr); // Auto-set end date to same day
-
-      // Suggest smart time if not all-day
-      if (!isAllDay) {
-        const suggestedTime = suggestStartTime(now);
-        setStartTime(suggestedTime);
-        setEndTime(addHours(suggestedTime, 1)); // +1 hour default duration
-      }
-
-      toast.info('Creating event', {
-        description: `Pre-filled for ${initialDate.toLocaleDateString()}`,
-        duration: 3000,
-      });
-    } else {
-      // Default to today if no date set
-      const today = formatDateForInput(now);
-      setStartDate(today);
-      setEndDate(today);
-
-      // Suggest smart time
-      if (!isAllDay) {
-        const suggestedTime = suggestStartTime(now);
-        setStartTime(suggestedTime);
-        setEndTime(addHours(suggestedTime, 1));
-      }
+    if (!isAllDay) {
+      const suggested = suggestStartTime(now);
+      setStartTime(suggested);
+      setEndTime(addHours(suggested, 1));
     }
-  }, [initialDate, eventToEdit, isAllDay]); // Re-run if initialDate changes
+  }, [initialDate, eventToEdit, isAllDay]);
 
-  // Draft Auto-Save Logic
+  // Restore saved draft on mount
   useEffect(() => {
-    // Check for draft on mount (only for new events)
-    if (!eventToEdit && !initialDate) {
-      const savedDraft = localStorage.getItem('freecal_event_draft');
-      if (savedDraft) {
-        try {
-          const draft = JSON.parse(savedDraft);
-          // Check if draft is recent (optional, but good practice)? skipping for now
-
-          toast('Unsaved draft found', {
-            description: `Title: ${draft.title || '(No Title)'}`,
-            action: {
-              label: 'Restore',
-              onClick: () => {
-                setTitle(draft.title || '');
-                setNotes(draft.notes || '');
-                setStartDate(draft.startDate || '');
-                setEndDate(draft.endDate || '');
-                setStartTime(draft.startTime || '');
-                setEndTime(draft.endTime || '');
-                setIsAllDay(draft.isAllDay || false);
-                setLocation(draft.location || '');
-                setTravelTime(draft.travelTime || null);
-                setEventUrl(draft.eventUrl || '');
-                setRecurrenceType(draft.recurrenceType || 'none');
-                setRecurrenceDays(draft.recurrenceDays || []);
-                setRecurrenceInterval(draft.recurrenceInterval || 1);
-                setAttendees(draft.attendees || []);
-                setViewers(draft.viewers || []);
-                toast.success('Draft restored!');
-              }
-            },
-            duration: 8000,
-          });
-        } catch (e) {
-          console.error('Failed to parse draft', e);
-        }
-      }
+    if (eventToEdit || initialDate) return;
+    const savedDraft = localStorage.getItem('freecal_event_draft');
+    if (!savedDraft) return;
+    try {
+      const draft = JSON.parse(savedDraft);
+      toast('Ungespeicherter Entwurf gefunden', {
+        description: `Titel: ${draft.title || '(Ohne Titel)'}`,
+        action: {
+          label: 'Wiederherstellen',
+          onClick: () => {
+            setTitle(draft.title || '');
+            setNotes(draft.notes || '');
+            setStartDate(draft.startDate || '');
+            setEndDate(draft.endDate || '');
+            setStartTime(draft.startTime || '');
+            setEndTime(draft.endTime || '');
+            setIsAllDay(draft.isAllDay || false);
+            setLocation(draft.location || '');
+            setTravelTime(draft.travelTime ?? null);
+            setEventUrl(draft.eventUrl || '');
+            setRecurrenceType(draft.recurrenceType || 'none');
+            setRecurrenceDays(draft.recurrenceDays || []);
+            setRecurrenceInterval(draft.recurrenceInterval || 1);
+            const sharing: Record<string, SharingRole> = {};
+            (draft.attendees || []).forEach((id: string) => { sharing[id] = 'attendee'; });
+            (draft.viewers || []).forEach((id: string) => { sharing[id] = 'viewer'; });
+            setSharingStatus(sharing);
+            toast.success('Entwurf wiederhergestellt');
+          },
+        },
+        duration: 8000,
+      });
+    } catch (e) {
+      console.error('Failed to parse draft', e);
     }
   }, [eventToEdit, initialDate]);
 
+  // Debounced draft auto-save (uses derived activeAttendeeIds / activeViewerIds)
   useEffect(() => {
-    // Don't auto-save if editing an existing event or if strict initialDate is present (maybe?)
     if (eventToEdit) return;
-
-    const draftData = {
-      title, notes, startDate, endDate, startTime, endTime, isAllDay,
-      location, travelTime, eventUrl, recurrenceType, recurrenceDays, recurrenceInterval,
-      attendees, viewers
-    };
-
-    // Debounce save
     const timer = setTimeout(() => {
-      // Only save if there is some data
-      if (title || notes || location || attendees.length > 0) {
+      if (title || notes || location || activeAttendeeIds.length > 0 || activeViewerIds.length > 0) {
+        const draftData = {
+          title,
+          notes,
+          startDate,
+          endDate,
+          startTime,
+          endTime,
+          isAllDay,
+          location,
+          travelTime,
+          eventUrl,
+          recurrenceType,
+          recurrenceDays,
+          recurrenceInterval,
+          attendees: activeAttendeeIds,
+          viewers: activeViewerIds,
+        };
         localStorage.setItem('freecal_event_draft', JSON.stringify(draftData));
       }
     }, 1000);
-
     return () => clearTimeout(timer);
-  }, [title, notes, startDate, endDate, startTime, endTime, isAllDay, location, travelTime, eventUrl, recurrenceType, recurrenceDays, recurrenceInterval, attendees, viewers, eventToEdit]);
+  }, [
+    title,
+    notes,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+    isAllDay,
+    location,
+    travelTime,
+    eventUrl,
+    recurrenceType,
+    recurrenceDays,
+    recurrenceInterval,
+    activeAttendeeIds,
+    activeViewerIds,
+    eventToEdit,
+  ]);
 
-  // Conflict Detection (owner + non-declined attendees only; viewers never block time).
+  // Live conflict detection (owner + non-declined attendees only; viewers never block time).
   useEffect(() => {
-    if (!startDate || (!isAllDay && !startTime) || !user) {
+    if (!startDate || (!isAllDay && (!startTime || !endTime)) || !user) {
       setConflictingEvents([]);
       return;
     }
 
     try {
-      let start: Date;
-      let end: Date;
-      if (isAllDay) {
-        start = new Date(`${startDate}T00:00:00`);
-        end = new Date(`${endDate || startDate}T23:59:59`);
-      } else {
-        if (!endTime) return;
-        start = new Date(`${startDate}T${startTime}`);
-        end = new Date(`${endDate || startDate}T${endTime}`);
-      }
+      const start = isAllDay
+        ? new Date(`${startDate}T00:00:00`)
+        : new Date(`${startDate}T${startTime}`);
+      const end = isAllDay
+        ? new Date(`${endDate || startDate}T23:59:59`)
+        : new Date(`${endDate || startDate}T${endTime}`);
 
-      const conflicts = findConflictingEvents({
-        events,
-        start,
-        end,
-        currentUserId: user.id,
-        selectedAttendeeIds: attendees,
-        excludeEventId: editingEventId,
-      });
-
-      setConflictingEvents(conflicts);
+      setConflictingEvents(
+        findConflictingEvents({
+          events,
+          start,
+          end,
+          currentUserId: user.id,
+          selectedAttendeeIds: activeAttendeeIds,
+          excludeEventId: editingEventId,
+        }),
+      );
     } catch {
       setConflictingEvents([]);
     }
-  }, [startDate, startTime, endDate, endTime, isAllDay, events, editingEventId, attendees, user]);
+  }, [startDate, startTime, endDate, endTime, isAllDay, events, editingEventId, activeAttendeeIds, user]);
 
-  // Auto-update end date when start date changes
+  // Keep endDate >= startDate when creating
   useEffect(() => {
-    // Skip if editing event (preserve original dates)
     if (eventToEdit || !startDate) return;
-
-    // If user changes start date and end date is empty or before start date,
-    // auto-update end date to match new start date
     setEndDate((prev) => (!prev || prev < startDate ? startDate : prev));
   }, [startDate, eventToEdit]);
 
-  // Auto-update end time when start time changes
+  // Suggest +1h endTime if missing
   useEffect(() => {
-    // Skip if editing event or all-day event
     if (eventToEdit || isAllDay || !startTime) return;
-
-    // If user sets start time and no end time yet, suggest +1 hour
     setEndTime((prev) => (prev ? prev : addHours(startTime, 1)));
   }, [startTime, isAllDay, eventToEdit]);
 
-  // Pre-fill the form with a parsed ICS event.
+  // Save shortcut: Ctrl+S / Cmd+S
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        formRef.current?.requestSubmit();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Active duration in minutes (for highlighting the matching duration chip)
+  const currentDurationMinutes = useMemo(() => {
+    if (isAllDay || !startDate || !startTime || !endTime) return null;
+    const start = new Date(`${startDate}T${startTime}`);
+    const end = new Date(`${endDate || startDate}T${endTime}`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+    const diff = Math.round((end.getTime() - start.getTime()) / 60_000);
+    return diff > 0 ? diff : null;
+  }, [isAllDay, startDate, startTime, endDate, endTime]);
+
+  const filledDetails = useMemo<Record<DetailKey, boolean>>(
+    () => ({
+      recurrence: recurrenceType !== 'none',
+      location: Boolean(location.trim()),
+      notes: Boolean(notes.trim()),
+      travel: travelTime !== null,
+      url: Boolean(eventUrl.trim()),
+    }),
+    [recurrenceType, location, notes, travelTime, eventUrl],
+  );
+
+  const isDetailVisible = (key: DetailKey) => openDetails.has(key) || filledDetails[key];
+  const allDetailsExpanded = ALL_DETAIL_KEYS.every((k) => openDetails.has(k));
+
+  const toggleDetail = (key: DetailKey) => {
+    triggerHaptic(6);
+    setOpenDetails((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else {
+        next.add(key);
+        // Focus text inputs smoothly on the next frame.
+        setTimeout(() => {
+          if (key === 'location') locationInputRef.current?.focus();
+          else if (key === 'notes') notesInputRef.current?.focus();
+          else if (key === 'url') urlInputRef.current?.focus();
+        }, 40);
+      }
+      return next;
+    });
+  };
+
+  const toggleAllDetails = () => {
+    triggerHaptic(6);
+    setOpenDetails(allDetailsExpanded ? new Set() : new Set(ALL_DETAIL_KEYS));
+  };
+
+  const applyQuickDate = (daysOffset: number) => {
+    triggerHaptic(6);
+    const target = getQuickDateOffset(daysOffset);
+    setStartDate(target);
+    if (!endDate || endDate < target || (!isAllDay && currentDurationMinutes && currentDurationMinutes < 1440)) {
+      if (currentDurationMinutes && startTime && !isAllDay) {
+        const next = addMinutesToDateTime(target, startTime, currentDurationMinutes);
+        setEndDate(next.endDate);
+        setEndTime(next.endTime);
+      } else {
+        setEndDate(target);
+      }
+    }
+  };
+
+  const applyDuration = (minutes: number) => {
+    triggerHaptic(6);
+    if (!startDate || !startTime) return;
+    const next = addMinutesToDateTime(startDate, startTime, minutes);
+    setEndDate(next.endDate);
+    setEndTime(next.endTime);
+    setErrors((prev) => ({ ...prev, endDate: '', endTime: '' }));
+  };
+
+  const applyTemplate = (template: 'after-work' | 'overnight' | 'day' | 'all-day') => {
+    triggerHaptic(8);
+    const baseDate = startDate || getQuickDateOffset(0);
+    setStartDate(baseDate);
+
+    if (template === 'all-day') {
+      setEndDate(baseDate);
+      setIsAllDay(true);
+      return;
+    }
+
+    setIsAllDay(false);
+    if (template === 'after-work') {
+      setEndDate(baseDate);
+      setStartTime('18:00');
+      setEndTime('22:00');
+    } else if (template === 'overnight') {
+      const nextDay = new Date(`${baseDate}T00:00:00`);
+      nextDay.setDate(nextDay.getDate() + 1);
+      setEndDate(formatDateForInput(nextDay));
+      setStartTime('18:00');
+      setEndTime('08:00');
+    } else if (template === 'day') {
+      setEndDate(baseDate);
+      setStartTime('09:00');
+      setEndTime('17:00');
+    }
+    setErrors((prev) => ({ ...prev, endDate: '', endTime: '' }));
+  };
+
   const applyParsedEvent = (parsed: ParsedEvent) => {
-    // Pre-fill form with parsed data
     setTitle(parsed.title);
     setNotes(parsed.description || '');
     setStartDate(parsed.startDate);
@@ -338,26 +480,20 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     setStartTime(parsed.startTime || '');
     setEndTime(parsed.endTime || '');
     setIsAllDay(parsed.isAllDay);
-    setNotes(parsed.description || '');
 
     if (parsed.recurrenceRule) {
-      // Try to detect recurrence type from RRULE
       if (parsed.recurrenceRule.includes('FREQ=DAILY')) {
         setRecurrenceType('daily');
       } else if (parsed.recurrenceRule.includes('FREQ=WEEKLY')) {
         setRecurrenceType('weekly');
-        // Map ICS BYDAY codes to JS getDay() strings ('0'=Sun .. '6'=Sat).
-        // Without BYDAY the weekday of the start date is used (unchanged).
         if (parsed.byday && parsed.byday.length > 0) {
           const BYDAY_TO_JS_DAY: Record<string, string> = {
             SU: '0', MO: '1', TU: '2', WE: '3', TH: '4', FR: '5', SA: '6',
           };
           const days = parsed.byday
-            .map(code => BYDAY_TO_JS_DAY[code])
+            .map((code) => BYDAY_TO_JS_DAY[code])
             .filter((d): d is string => !!d);
-          if (days.length > 0) {
-            setRecurrenceDays(days);
-          }
+          if (days.length > 0) setRecurrenceDays(days);
         }
       } else if (parsed.recurrenceRule.includes('FREQ=MONTHLY')) {
         setRecurrenceType('monthly');
@@ -365,44 +501,29 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
         setRecurrenceType('custom');
       }
 
-      // Map RRULE INTERVAL -> recurrence interval.
       const intervalMatch = parsed.recurrenceRule.match(/INTERVAL=(\d+)/i);
       if (intervalMatch) {
         const interval = parseInt(intervalMatch[1], 10);
-        if (!Number.isNaN(interval) && interval > 0) {
-          setRecurrenceInterval(interval);
-        }
+        if (!Number.isNaN(interval) && interval > 0) setRecurrenceInterval(interval);
       }
 
-      // Map RRULE UNTIL -> recurrence end date (YYYY-MM-DD). Z-suffixed
-      // date-times are converted to the local date; plain dates are kept.
       const untilMatch = parsed.recurrenceRule.match(/UNTIL=(\d{8})(?:T(\d{6})(Z)?)?/i);
       if (untilMatch) {
         const yyyymmdd = untilMatch[1];
         let endDateStr = `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
         if (untilMatch[2] && untilMatch[3]) {
-          const untilUtc = new Date(`${untilMatch[1]}T${untilMatch[2]}Z`);
-          endDateStr = formatDateForInput(untilUtc);
+          endDateStr = formatDateForInput(new Date(`${untilMatch[1]}T${untilMatch[2]}Z`));
         }
         setRecurrenceEndDate(endDateStr);
       }
     }
 
-    // Remember the timezone the export declared, to show it as info.
-    // The parser already delivers local wall-clock times, so no timezone
-    // conversion happens here.
-    if (parsed.timezone) {
-      setImportedTimezone(parsed.timezone);
-    }
-
-    // Store iOS metadata for later use
+    if (parsed.timezone) setImportedTimezone(parsed.timezone);
     if (parsed.alerts) {
       localStorage.setItem('importedAlerts', JSON.stringify(parsed.alerts));
-      setAlerts(parsed.alerts.map(a => `${a.type}:${a.minutes}`));
+      setAlerts(parsed.alerts.map((a) => `${a.type}:${a.minutes}`));
     }
-    if (parsed.attendees) {
-      localStorage.setItem('importedAttendees', JSON.stringify(parsed.attendees));
-    }
+    if (parsed.attendees) localStorage.setItem('importedAttendees', JSON.stringify(parsed.attendees));
     if (parsed.isTentative !== undefined) {
       localStorage.setItem('importedIsTentative', JSON.stringify(parsed.isTentative));
       setIsTentative(parsed.isTentative);
@@ -416,18 +537,16 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
       setLocation(parsed.location);
     }
 
-    toast.success('Event imported successfully!', {
-      description: `Imported: ${parsed.title}. Review and adjust details before saving.`,
+    toast.success('Termin importiert', {
+      description: `${parsed.title} – prüfe die Details vor dem Speichern.`,
     });
   };
 
   const handleOCRSuccess = (data: OCREventData) => {
-    // Pre-fill form with OCR data
     setTitle(data.title);
     setStartDate(data.startDate);
     setEndDate(data.endDate);
     setIsAllDay(data.isAllDay);
-
     if (data.startTime) setStartTime(data.startTime);
     if (data.endTime) setEndTime(data.endTime);
     if (data.location) setLocation(data.location);
@@ -435,154 +554,82 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     if (data.url) setEventUrl(data.url);
     if (data.isTentative !== undefined) setIsTentative(data.isTentative);
 
-    toast.success('Event imported from screenshot!', {
-      description: `Imported: ${data.title}`,
-    });
+    toast.success('Aus Screenshot importiert', { description: data.title });
   };
 
-  // NEW: Apply quick template presets
-  const applyTemplate = (template: string) => {
-    const baseDate = startDate || formatDateForInput(new Date());
-
-    switch (template) {
-      case 'after-work-evening':
-        setStartDate(baseDate);
-        setEndDate(baseDate);
-        setStartTime('18:00');
-        setEndTime('22:00');
-        setIsAllDay(false);
-        toast.success('Template applied: After work evening');
-        break;
-
-      case 'after-work-overnight': {
-        setStartDate(baseDate);
-        // Calculate next day for end date
-        const start = new Date(baseDate);
-        const nextDay = new Date(start);
-        nextDay.setDate(start.getDate() + 1);
-        setEndDate(formatDateForInput(nextDay));
-
-        setStartTime('18:00');
-        setEndTime('08:00');
-        setIsAllDay(false);
-        toast.success('Template applied: After work overnight');
-        break;
-      }
-
-      case 'day':
-        setStartDate(baseDate);
-        setEndDate(baseDate);
-        setStartTime('09:00');
-        setEndTime('17:00');
-        setIsAllDay(false);
-        toast.success('Template applied: Day (9-5)');
-        break;
-
-      case 'day-overnight': {
-        setStartDate(baseDate);
-        // Calculate next day for end date
-        const start = new Date(baseDate);
-        const nextDay = new Date(start);
-        nextDay.setDate(start.getDate() + 1);
-        setEndDate(formatDateForInput(nextDay));
-
-        setStartTime('09:00');
-        setEndTime('08:00');
-        setIsAllDay(false);
-        toast.success('Template applied: Day + Overnight');
-        break;
-      }
-
-      default:
-        break;
-    }
+  const resetForm = () => {
+    localStorage.removeItem('freecal_event_draft');
+    setErrors({});
+    setEditingEventId(null);
+    setTitle('');
+    setNotes('');
+    setStartDate('');
+    setEndDate('');
+    setStartTime('');
+    setEndTime('');
+    setIsAllDay(false);
+    setRecurrenceType('none');
+    setRecurrenceDays([]);
+    setRecurrenceInterval(1);
+    setRecurrenceEndDate('');
+    setSharingStatus({});
+    setEventColor(profile?.calendar_color || 'hsl(217, 91%, 60%)');
+    setLocation('');
+    setTravelTime(null);
+    setEventUrl('');
+    setIsTentative(false);
+    setImportedTimezone(null);
+    setOpenDetails(new Set());
+    prefillAppliedRef.current = false;
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!title.trim()) {
-      toast.error('Please enter an event title');
+      setErrors({ title: 'Bitte einen Titel eingeben' });
+      toast.error('Bitte einen Termintitel eingeben');
       return;
     }
 
     if (!startDate) {
-      toast.error('Please select a start date');
+      toast.error('Bitte ein Startdatum wählen');
       return;
     }
 
     if (!user) {
-      toast.error('You must be signed in to create events');
+      toast.error('Du musst angemeldet sein, um Termine anzulegen');
       return;
     }
 
-    // VALIDATE: End date/time must be after start date/time
     const startDateTime = isAllDay
       ? new Date(startDate)
       : new Date(`${startDate}T${startTime}`);
-
     const endDateTime = isAllDay
       ? new Date(endDate || startDate)
       : new Date(`${endDate || startDate}T${endTime || startTime}`);
 
-    // For all-day events, only check dates (end can equal start for single-day events)
-    // For timed events, end must be strictly after start
+    const newErrors: Record<string, string> = {};
     if (isAllDay) {
-      // Compare only dates for all-day events
       const startDateOnly = new Date(startDate).setHours(0, 0, 0, 0);
       const endDateOnly = new Date(endDate || startDate).setHours(0, 0, 0, 0);
-
       if (endDateOnly < startDateOnly) {
-        toast.error('End date must be on or after start date', {
-          description: 'Please adjust your event dates.',
-        });
-        return;
+        newErrors.endDate = 'Enddatum darf nicht vor dem Startdatum liegen';
       }
-    } else {
-      // For timed events, end must be after start
-      if (endDateTime <= startDateTime) {
-        toast.error('End time must be after start time', {
-          description: 'Please adjust your event dates and times.',
-        });
-        return;
-      }
+    } else if (endDateTime <= startDateTime) {
+      newErrors.endTime = 'Ende muss nach dem Beginn liegen';
     }
 
-    const attendeesList = Object.entries(sharingStatus)
-      .filter(([_, status]) => status === 'attendee')
-      .map(([userId]) => userId);
-
-    const viewersList = Object.entries(sharingStatus)
-      .filter(([_, status]) => status === 'viewer')
-      .map(([userId]) => userId);
-
-
-    // Validation
-    const newErrors: Record<string, string> = {};
-    if (!title.trim()) newErrors.title = 'Title is required';
-    if (startDate && endDate && endDate < startDate) {
-      newErrors.endDate = 'End date cannot be before start date';
-    }
-    if (!isAllDay && startDate === endDate && startTime && endTime && endTime <= startTime) {
-      newErrors.endTime = 'End time must be after start time';
-    }
     setErrors(newErrors);
-
     if (Object.keys(newErrors).length > 0) {
-      toast.error('Please fix validation errors');
+      toast.error(newErrors.endDate || newErrors.endTime || 'Bitte Eingaben prüfen');
       return;
     }
 
     setSaving(true);
-
     try {
-      const startDateTimeIso = isAllDay
-        ? new Date(startDate).toISOString()
-        : new Date(`${startDate}T${startTime}`).toISOString();
-
-      const endDateTimeIso = isAllDay
-        ? new Date(endDate || startDate).toISOString()
-        : new Date(`${endDate || startDate}T${endTime || startTime}`).toISOString();
+      const startDateTimeIso = startDateTime.toISOString();
+      const endDateTimeIso = endDateTime.toISOString();
 
       const eventData = {
         title: title.trim(),
@@ -600,433 +647,528 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
         travel_time: travelTime,
         url: eventUrl.trim() || null,
         is_tentative: isTentative,
-        attendees: attendeesList,
-        viewers: viewersList,
+        attendees: activeAttendeeIds,
+        viewers: activeViewerIds,
       };
 
       if (editingEventId) {
-        // UPDATE existing event
         await updateEvent(editingEventId, user.id, eventData);
-
-        toast.success('Event updated successfully!');
-        resetForm();
-        if (onEventSaved) {
-          onEventSaved({ start_time: eventData.start_time });
-        }
+        toast.success('Termin aktualisiert');
       } else {
-        // CREATE new event
         await createEvent(user.id, eventData);
-
-        toast.success('Event created successfully!');
-        resetForm();
-        if (onEventSaved) {
-          onEventSaved({ start_time: eventData.start_time });
-        }
+        toast.success('Termin erstellt');
       }
+      triggerHaptic(12);
+      resetForm();
+      onEventSaved?.({ start_time: eventData.start_time });
     } catch (err) {
       console.error('Save error:', err);
-      const message = err instanceof Error ? err.message : String(err);
-      toast.error(`Error: ${message}`, {
-        description: 'Copy this error and paste in chat for help',
-        duration: 10000,
-      });
+      toast.error(`Fehler: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSaving(false);
     }
   };
 
-  const resetForm = () => {
-    localStorage.removeItem('freecal_event_draft'); // Clear draft
-    setErrors({}); // Clear errors
-    setEditingEventId(null);
-    setTitle('');
-    setNotes('');
-    setStartDate('');
-    setEndDate('');
-    setStartTime('');
-    setEndTime('');
-    setIsAllDay(false);
-    setRecurrenceType('none');
-    setRecurrenceDays([]);
-    setRecurrenceInterval(1);
-    setRecurrenceEndDate('');
-    setAttendees([]);
-    setViewers([]);
-    setSharingStatus({});
-    setEventColor(profile?.calendar_color || 'hsl(217, 91%, 60%)');
-    setLocation('');
-    setTravelTime(null);
-    setEventUrl('');
-    setIsTentative(false);
-    setImportedTimezone(null);
-    prefillAppliedRef.current = false;
+  const handleSetSharingStatus = (userId: string, status: SharingRole) => {
+    setSharingStatus((prev) => ({ ...prev, [userId]: status }));
   };
 
-  const toggleAttendee = (userId: string) => {
-    setAttendees((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    );
-  };
-
-  const toggleViewer = (userId: string) => {
-    setViewers((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    );
-  };
-
-  const toggleRecurrenceDay = (day: string) => {
+  const handleToggleRecurrenceDay = (day: string) => {
     setRecurrenceDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
     );
   };
-
-  const toggleSharingStatus = (userId: string) => {
-    setSharingStatus((prev) => {
-      const current = prev[userId] || 'none';
-      const next = current === 'none' ? 'viewer' : current === 'viewer' ? 'attendee' : 'none';
-      return { ...prev, [userId]: next };
-    });
-  };
-
-  // Keyboard Shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Save: Ctrl+S or Cmd+S
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        const form = document.querySelector('form');
-        if (form) form.requestSubmit();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   if (relLoading) {
     return (
-      <div className="flex flex-col h-screen bg-background items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary mb-4" />
-        <p className="text-muted-foreground">Loading...</p>
+      <div className="flex flex-col h-[100dvh] bg-background">
+        <MobileHeader title={editingEventId ? 'Termin bearbeiten' : 'Neuer Termin'} />
+        <div className="flex-1 overflow-y-auto px-4 pt-4 space-y-4">
+          <Skeleton className="h-12 w-full rounded-xl" />
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-16 rounded-full" />
+            <Skeleton className="h-8 w-20 rounded-full" />
+            <Skeleton className="h-8 w-24 rounded-full" />
+          </div>
+          <Skeleton className="h-44 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        </div>
       </div>
     );
   }
 
+  const todayStr = getQuickDateOffset(0);
+  const tomorrowStr = getQuickDateOffset(1);
+  const nextWeekStr = getQuickDateOffset(7);
+
+  const detailChips: Array<{
+    key: DetailKey;
+    label: string;
+    Icon: typeof MapPin;
+    active: boolean;
+  }> = [
+    {
+      key: 'recurrence',
+      label: recurrenceType !== 'none' ? RECURRENCE_LABELS[recurrenceType] : 'Wiederholen',
+      Icon: Repeat,
+      active: isDetailVisible('recurrence'),
+    },
+    { key: 'location', label: 'Ort', Icon: MapPin, active: isDetailVisible('location') },
+    { key: 'notes', label: 'Notizen', Icon: StickyNote, active: isDetailVisible('notes') },
+    {
+      key: 'travel',
+      label: travelTime !== null ? `Anfahrt ${travelTime >= 60 ? `${travelTime / 60}h` : `${travelTime}m`}` : 'Anfahrt',
+      Icon: Car,
+      active: isDetailVisible('travel'),
+    },
+    { key: 'url', label: 'Link', Icon: Link2, active: isDetailVisible('url') },
+  ];
+
   return (
     <div className="flex flex-col h-[100dvh] bg-background">
       <MobileHeader
-        title={editingEventId ? "Edit Event" : "Create Event"}
+        title={editingEventId ? 'Termin bearbeiten' : 'Neuer Termin'}
         leftAction={
           editingEventId ? (
             <button
-              className="text-sm text-muted-foreground"
+              type="button"
+              className="text-sm text-muted-foreground hover:text-foreground"
               onClick={() => {
                 resetForm();
-                if (onEventSaved) {
-                  onEventSaved();
-                }
+                onEventSaved?.();
               }}
             >
-              Cancel
+              Abbrechen
             </button>
           ) : undefined
         }
         rightAction={
-          !editingEventId ? (
-            <ImportSection
-              onImportParsedEvent={applyParsedEvent}
-              onImportOCR={handleOCRSuccess}
-            />
-          ) : undefined
+          <div className="flex items-center gap-1.5">
+            {!editingEventId && (
+              <ImportSection
+                onImportParsedEvent={applyParsedEvent}
+                onImportOCR={handleOCRSuccess}
+              />
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 px-3 text-xs"
+              disabled={saving || !title.trim()}
+              onClick={() => formRef.current?.requestSubmit()}
+            >
+              {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              Speichern
+            </Button>
+          </div>
         }
       />
 
-      <div className="flex-1 overflow-y-auto pb-20 px-4">
-
-
-        <form onSubmit={handleSave} className="space-y-6 pt-4">
-
-
-          {/* Conflict Warning */}
-          {conflictingEvents.length > 0 && (
-            <div className="bg-red-500/10 backdrop-blur-md border border-red-500/50 text-red-600 dark:text-red-400 px-4 py-3 rounded-lg flex flex-col gap-1 animate-in fade-in slide-in-from-top-1">
-              <div className="flex items-center gap-2 font-medium text-sm">
-                <AlertTriangle className="w-4 h-4" />
-                <span>Conflict detected with {conflictingEvents.length} existing event{conflictingEvents.length > 1 ? 's' : ''}</span>
-              </div>
-              <ul className="list-disc list-inside text-xs pl-5 opacity-90">
-                {conflictingEvents.slice(0, 3).map(({ event: e, conflictingUserIds }) => {
-                  const who = conflictingUserIds
-                    .map(uid =>
-                      uid === user?.id
-                        ? 'Du'
-                        : relationships.find(r => r.profile.id === uid)?.profile.display_name.split(' ')[0] || 'Teilnehmer'
-                    )
-                    .join(', ');
-                  return (
-                    <li key={e.id}>
-                      {e.title} ({new Date(e.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(e.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}) · {who}
-                    </li>
-                  );
-                })}
-                {conflictingEvents.length > 3 && <li>+ {conflictingEvents.length - 3} more</li>}
-              </ul>
-            </div>
-          )}
-
-          {/* Imported timezone info */}
-          {importedTimezone && (
-            <div className="bg-muted/30 border border-border rounded-lg px-4 py-2 text-xs text-muted-foreground">
-              Imported from a calendar in timezone <span className="font-medium text-foreground">{importedTimezone}</span>. Times are kept as local wall-clock times.
-            </div>
-          )}
-
+      <div className="flex-1 overflow-y-auto px-4 pb-28">
+        <form ref={formRef} onSubmit={handleSave} className="space-y-4 pt-3">
           {/* Title */}
-          <div className="space-y-2">
-            <Label htmlFor="title">Event Title</Label>
+          <div>
             <Input
               id="title"
-              placeholder="Team meeting, Lunch, etc."
-              className={`bg-card ${errors.title ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+              placeholder="Titel, z. B. Abendessen, Zahnarzt …"
+              className={cn(
+                'h-12 rounded-xl bg-card px-4 text-base font-semibold placeholder:font-normal',
+                errors.title && 'border-red-500 focus-visible:ring-red-500',
+              )}
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                if (errors.title) setErrors({ ...errors, title: '' });
+                if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
               }}
               required
+              autoFocus={!editingEventId}
             />
-            {errors.title && <p className="text-red-500 text-xs mt-1">{errors.title}</p>}
+            {errors.title && <p className="mt-1 px-1 text-xs text-red-500">{errors.title}</p>}
           </div>
 
-          {/* Quick Templates - Only show for new events */}
+          {/* Quick date & preset chips (new events only) */}
           {!editingEventId && (
-            <div className="bg-muted/30 rounded-lg p-4">
-              <Label className="text-sm font-medium mb-3 block">Quick Templates</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <Button
+            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
+              {[
+                { label: 'Heute', active: startDate === todayStr, onClick: () => applyQuickDate(0) },
+                { label: 'Morgen', active: startDate === tomorrowStr, onClick: () => applyQuickDate(1) },
+                { label: '+1 Woche', active: startDate === nextWeekStr, onClick: () => applyQuickDate(7) },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyTemplate('after-work-evening')}
-                  className="text-xs h-9"
+                  onClick={chip.onClick}
+                  className={cn(
+                    'shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors active:scale-95',
+                    chip.active
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-card border border-border text-foreground hover:bg-accent',
+                  )}
                 >
-                  🌆 After Work
-                </Button>
-                <Button
+                  {chip.label}
+                </button>
+              ))}
+              <span className="mx-0.5 self-center text-border">|</span>
+              {[
+                { label: 'Abend 18–22', onClick: () => applyTemplate('after-work') },
+                { label: 'Über Nacht', onClick: () => applyTemplate('overnight') },
+                { label: 'Tag 9–17', onClick: () => applyTemplate('day') },
+                { label: 'Ganztag', onClick: () => applyTemplate('all-day') },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyTemplate('after-work-overnight')}
-                  className="text-xs h-9"
+                  onClick={preset.onClick}
+                  className="shrink-0 rounded-full border border-border bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95"
                 >
-                  🌙 Overnight
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyTemplate('day')}
-                  className="text-xs h-9"
-                >
-                  ☀️ Day
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyTemplate('day-overnight')}
-                  className="text-xs h-9"
-                >
-                  🌅 Day + Night
-                </Button>
-              </div>
+                  {preset.label}
+                </button>
+              ))}
             </div>
           )}
 
-          {/* Date and Time Consolidated */}
-          <div className={`grid gap-3 ${isAllDay ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
-            <div className="space-y-2">
-              <Label htmlFor="start-date" className="text-xs">Start Date</Label>
+          {/* Imported timezone notice */}
+          {importedTimezone && (
+            <div className="rounded-xl border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+              Importiert aus Zeitzone <span className="font-medium text-foreground">{importedTimezone}</span>. Zeiten bleiben lokal.
+            </div>
+          )}
+
+          {/* Grouped iOS-style Time Card */}
+          <div className="divide-y divide-border/70 rounded-2xl border border-border bg-card overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-muted-foreground" />
+                <Label htmlFor="all-day" className="cursor-pointer text-sm font-medium">
+                  Ganztägig
+                </Label>
+              </div>
+              <Switch id="all-day" checked={isAllDay} onCheckedChange={setIsAllDay} />
+            </div>
+
+            <div className="flex items-center gap-2 px-4 py-2.5">
+              <Label htmlFor="start-date" className="w-14 shrink-0 text-xs font-medium text-muted-foreground">
+                Beginn
+              </Label>
               <Input
                 id="start-date"
                 type="date"
-                className="bg-card"
+                className="h-9 flex-1 bg-background text-sm"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 required
               />
-            </div>
-
-            {!isAllDay && (
-              <div className="space-y-2">
-                <Label htmlFor="start-time" className="text-xs">Start Time</Label>
+              {!isAllDay && (
                 <Input
                   id="start-time"
                   type="time"
-                  className="bg-card"
+                  aria-label="Startzeit"
+                  className="h-9 w-[104px] shrink-0 bg-background text-sm"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
                   required
                 />
-              </div>
-            )}
+              )}
+            </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="end-date" className="text-xs">End Date</Label>
+            <div className="flex items-center gap-2 px-4 py-2.5">
+              <Label htmlFor="end-date" className="w-14 shrink-0 text-xs font-medium text-muted-foreground">
+                Ende
+              </Label>
               <Input
                 id="end-date"
                 type="date"
-                className={`bg-card ${errors.endDate ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+                className={cn(
+                  'h-9 flex-1 bg-background text-sm',
+                  errors.endDate && 'border-red-500 focus-visible:ring-red-500',
+                )}
                 value={endDate}
                 onChange={(e) => {
                   setEndDate(e.target.value);
-                  if (errors.endDate) setErrors({ ...errors, endDate: '' });
+                  if (errors.endDate) setErrors((prev) => ({ ...prev, endDate: '' }));
                 }}
                 required
               />
-            </div>
-
-            {!isAllDay && (
-              <div className="space-y-2">
-                <Label htmlFor="end-time" className="text-xs">End Time</Label>
+              {!isAllDay && (
                 <Input
                   id="end-time"
                   type="time"
-                  className={`bg-card ${errors.endTime ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+                  aria-label="Endzeit"
+                  className={cn(
+                    'h-9 w-[104px] shrink-0 bg-background text-sm',
+                    errors.endTime && 'border-red-500 focus-visible:ring-red-500',
+                  )}
                   value={endTime}
                   onChange={(e) => {
                     setEndTime(e.target.value);
-                    if (errors.endTime) setErrors({ ...errors, endTime: '' });
+                    if (errors.endTime) setErrors((prev) => ({ ...prev, endTime: '' }));
                   }}
                   required
+                />
+              )}
+            </div>
+
+            {!isAllDay && (
+              <div className="flex items-center gap-1.5 px-4 py-2.5">
+                <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Dauer</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {DURATION_CHIPS.map((chip) => {
+                    const active = currentDurationMinutes === chip.minutes;
+                    return (
+                      <button
+                        key={chip.minutes}
+                        type="button"
+                        onClick={() => applyDuration(chip.minutes)}
+                        className={cn(
+                          'rounded-full px-2.5 py-1 text-xs font-medium transition-colors active:scale-95',
+                          active
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {(errors.endDate || errors.endTime) && (
+            <p className="px-1 text-xs text-red-500">{errors.endDate || errors.endTime}</p>
+          )}
+
+          {/* Live Conflict Warning */}
+          {conflictingEvents.length > 0 && (
+            <div className="flex flex-col gap-1 rounded-xl border border-red-500/50 bg-red-500/10 px-4 py-3 text-red-600 dark:text-red-400 animate-in fade-in slide-in-from-top-1">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  Konflikt mit {conflictingEvents.length}{' '}
+                  {conflictingEvents.length === 1 ? 'Termin' : 'Terminen'}
+                </span>
+              </div>
+              <ul className="list-disc list-inside pl-5 text-xs opacity-90">
+                {conflictingEvents.slice(0, 3).map(({ event: e, conflictingUserIds }) => {
+                  const who = conflictingUserIds
+                    .map((uid) =>
+                      uid === user?.id
+                        ? 'Du'
+                        : relationships.find((r) => r.profile.id === uid)?.profile.display_name.split(' ')[0] || 'Teilnehmer',
+                    )
+                    .join(', ');
+                  return (
+                    <li key={e.id}>
+                      {e.title} (
+                      {new Date(e.start_time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+                      {' – '}
+                      {new Date(e.end_time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+                      ) · {who}
+                    </li>
+                  );
+                })}
+                {conflictingEvents.length > 3 && <li>+ {conflictingEvents.length - 3} weitere</li>}
+              </ul>
+            </div>
+          )}
+
+          {/* Participants */}
+          <ParticipantsSection
+            relationships={relationships}
+            sharingStatus={sharingStatus}
+            onSetSharingStatus={handleSetSharingStatus}
+          />
+
+          {/* Detail Chip Bar + On-Demand Detail Fields */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Weitere Details
+              </span>
+              <button
+                type="button"
+                onClick={toggleAllDetails}
+                className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
+              >
+                {allDetailsExpanded ? 'Weniger' : 'Alle anzeigen'}
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 transition-transform', allDetailsExpanded && 'rotate-180')}
+                />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {detailChips.map(({ key, label, Icon, active }) => {
+                const hasValue = filledDetails[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleDetail(key)}
+                    aria-expanded={active}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors active:scale-95',
+                      hasValue
+                        ? 'bg-primary text-primary-foreground'
+                        : active
+                          ? 'bg-primary/15 text-primary ring-1 ring-primary/40'
+                          : 'border border-border bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setIsTentative((prev) => !prev);
+                }}
+                aria-pressed={isTentative}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors active:scale-95',
+                  isTentative
+                    ? 'bg-amber-500/20 text-amber-700 ring-1 ring-amber-500/40 dark:text-amber-300'
+                    : 'border border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Vorläufig
+              </button>
+            </div>
+
+            {/* Expanded Detail Cards */}
+            {isDetailVisible('recurrence') && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2 animate-in fade-in slide-in-from-top-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Repeat className="h-3.5 w-3.5" />
+                  Wiederholung
+                </div>
+                <RecurrenceSection
+                  recurrenceType={recurrenceType}
+                  setRecurrenceType={setRecurrenceType}
+                  recurrenceDays={recurrenceDays}
+                  onToggleRecurrenceDay={handleToggleRecurrenceDay}
+                  recurrenceInterval={recurrenceInterval}
+                  setRecurrenceInterval={setRecurrenceInterval}
+                  recurrenceEndDate={recurrenceEndDate}
+                  setRecurrenceEndDate={setRecurrenceEndDate}
+                  startDate={startDate}
+                />
+              </div>
+            )}
+
+            {isDetailVisible('location') && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2 animate-in fade-in slide-in-from-top-1">
+                <Label htmlFor="location" className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <MapPin className="h-3.5 w-3.5" />
+                  Ort
+                </Label>
+                <Input
+                  ref={locationInputRef}
+                  id="location"
+                  placeholder="Adresse, Restaurant, Raum …"
+                  className="h-9 bg-background text-sm"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
+            )}
+
+            {isDetailVisible('notes') && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2 animate-in fade-in slide-in-from-top-1">
+                <Label htmlFor="description" className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <StickyNote className="h-3.5 w-3.5" />
+                  Notizen
+                </Label>
+                <Textarea
+                  ref={notesInputRef}
+                  id="description"
+                  placeholder="Details oder Hinweise …"
+                  className="min-h-20 resize-none bg-background text-sm"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+            )}
+
+            {isDetailVisible('travel') && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2 animate-in fade-in slide-in-from-top-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Car className="h-3.5 w-3.5" />
+                  Anfahrt vor dem Termin
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {TRAVEL_OPTIONS.map((opt) => {
+                    const active = travelTime === opt.value;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setTravelTime(opt.value);
+                        }}
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-medium transition-colors active:scale-95',
+                          active
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {isDetailVisible('url') && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2 animate-in fade-in slide-in-from-top-1">
+                <Label htmlFor="event-url" className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Link2 className="h-3.5 w-3.5" />
+                  Link / Meeting-URL
+                </Label>
+                <Input
+                  ref={urlInputRef}
+                  id="event-url"
+                  type="url"
+                  placeholder="https://…"
+                  className="h-9 bg-background text-sm"
+                  value={eventUrl}
+                  onChange={(e) => setEventUrl(e.target.value)}
+                />
+              </div>
+            )}
+
+            {alerts.length > 0 && (
+              <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2">
+                <Label className="text-xs font-semibold text-muted-foreground">Importierte Erinnerungen</Label>
+                <Textarea
+                  className="min-h-12 resize-none bg-background text-sm"
+                  value={alerts.join('\n')}
+                  onChange={(e) => setAlerts(e.target.value.split('\n'))}
                 />
               </div>
             )}
           </div>
 
-          {(errors.endDate) && <p className="text-red-500 text-xs">{errors.endDate}</p>}
-          {(errors.endTime) && <p className="text-red-500 text-xs">{errors.endTime}</p>}
-
-          {/* All-day toggle */}
-          <div className="flex items-center justify-between bg-card p-4 rounded-lg">
-            <Label htmlFor="all-day" className="cursor-pointer">
-              All-day event
-            </Label>
-            <Switch id="all-day" checked={isAllDay} onCheckedChange={setIsAllDay} />
-          </div>
-
-          <RecurrenceSection
-            recurrenceType={recurrenceType}
-            setRecurrenceType={setRecurrenceType}
-            recurrenceDays={recurrenceDays}
-            onToggleRecurrenceDay={toggleRecurrenceDay}
-            recurrenceInterval={recurrenceInterval}
-            setRecurrenceInterval={setRecurrenceInterval}
-            recurrenceEndDate={recurrenceEndDate}
-            setRecurrenceEndDate={setRecurrenceEndDate}
-            startDate={startDate}
-          />
-
-          <ParticipantsSection
-            relationships={relationships}
-            sharingStatus={sharingStatus}
-            onToggleSharingStatus={toggleSharingStatus}
-          />
-
-          {/* Location */}
-          <div className="space-y-2">
-            <Label htmlFor="location">Location</Label>
-            <Input
-              id="location"
-              placeholder="Meeting room, address, etc."
-              className="bg-card"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-          </div>
-
-          {/* Travel Time */}
-          <div className="space-y-2">
-            <Label>Travel Time (prior to event)</Label>
-            <Select
-              value={travelTime === null ? 'none' : travelTime.toString()}
-              onValueChange={(val) => setTravelTime(val === 'none' ? null : parseInt(val))}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select travel time" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">None</SelectItem>
-                <SelectItem value="5">5 minutes</SelectItem>
-                <SelectItem value="10">10 minutes</SelectItem>
-                <SelectItem value="15">15 minutes</SelectItem>
-                <SelectItem value="30">30 minutes</SelectItem>
-                <SelectItem value="45">45 minutes</SelectItem>
-                <SelectItem value="60">1 hour</SelectItem>
-                <SelectItem value="90">1.5 hours</SelectItem>
-                <SelectItem value="120">2 hours</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Event URL */}
-          <div className="space-y-2">
-            <Label htmlFor="event-url">Event URL / Meeting Link</Label>
-            <Input
-              id="event-url"
-              type="url"
-              placeholder="https://example.com/meeting"
-              className="bg-card"
-              value={eventUrl}
-              onChange={(e) => setEventUrl(e.target.value)}
-            />
-          </div>
-
-          {/* Tentative Status */}
-          <div className="flex items-center justify-between bg-card p-4 rounded-lg">
-            <Label htmlFor="tentative" className="cursor-pointer">
-              Mark as tentative
-            </Label>
-            <Switch id="tentative" checked={isTentative} onCheckedChange={setIsTentative} />
-          </div>
-
-          {/* Description */}
-          <div className="space-y-2">
-            <Label htmlFor="description">Notes</Label>
-            <Textarea
-              id="description"
-              placeholder="Add notes or description..."
-              className="bg-card min-h-24 resize-none"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </div>
-
-          {/* Imported Alerts - only show if there are alerts */}
-          {alerts.length > 0 && (
-            <div className="space-y-2">
-              <Label>Imported Alerts</Label>
-              <Textarea
-                placeholder="Alerts..."
-                className="bg-card min-h-12 resize-none"
-                value={alerts.join('\n')}
-                onChange={(e) => setAlerts(e.target.value.split('\n'))}
-              />
-            </div>
-          )}
-
-          {/* Submit buttons */}
-          <div className="space-y-2">
-            <Button type="submit" className="w-full" disabled={saving}>
+          {/* Primary Bottom Submit Action */}
+          <div className="space-y-2 pt-2">
+            <Button type="submit" className="w-full h-11 rounded-xl font-semibold" disabled={saving}>
               {saving ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  {editingEventId ? 'Updating...' : 'Creating...'}
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {editingEventId ? 'Speichern…' : 'Erstellen…'}
                 </>
               ) : (
                 <>
-                  <Calendar className="w-4 h-4 mr-2" />
-                  {editingEventId ? 'Update Event' : 'Create Event'}
+                  <Calendar className="mr-2 h-4 w-4" />
+                  {editingEventId ? 'Änderungen speichern' : 'Termin erstellen'}
                 </>
               )}
             </Button>
@@ -1034,15 +1176,13 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
               <Button
                 type="button"
                 variant="outline"
-                className="w-full"
+                className="w-full rounded-xl"
                 onClick={() => {
                   resetForm();
-                  if (onEventSaved) {
-                    onEventSaved();
-                  }
+                  onEventSaved?.();
                 }}
               >
-                Cancel
+                Abbrechen
               </Button>
             )}
           </div>
