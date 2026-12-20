@@ -42,9 +42,12 @@ export interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button"
+    const showSnowCap =
+      !asChild && size !== "icon" && variant !== "ghost" && variant !== "link"
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
+        data-snow-cap={showSnowCap ? "true" : undefined}
         ref={ref}
         {...props}
       />

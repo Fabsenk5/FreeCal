@@ -663,6 +663,137 @@ nav {
   animation: shimmer 3s ease-in-out infinite;
 }
 
+/* ============================================================
+   Christmas Mode — subtle snowfall, shooting stars, sleigh & snow caps
+   ============================================================ */
+
+.christmas-mode [data-snow-cap="true"] {
+  position: relative;
+  overflow: visible;
+}
+
+.christmas-mode [data-snow-cap="true"]::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 3px;
+  right: 3px;
+  height: 7px;
+  pointer-events: none;
+  border-radius: 9999px 9999px 4px 4px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M0,6 Q15,0 30,5 T60,4 T90,5 T120,6 L120,12 Q105,8 90,10 T60,9 T30,10 T0,8 Z' fill='%23f8fafc' fill-opacity='0.92'/%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.28));
+}
+
+.light.christmas-mode [data-snow-cap="true"]::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M0,6 Q15,0 30,5 T60,4 T90,5 T120,6 L120,12 Q105,8 90,10 T60,9 T30,10 T0,8 Z' fill='%23e0f2fe' fill-opacity='0.96'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 1px rgba(14, 116, 144, 0.25));
+}
+
+.christmas-snowflake {
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(224, 242, 254, 0.45) 70%, transparent 100%);
+  color: rgba(241, 245, 249, 0.9);
+  will-change: transform;
+  animation: christmas-snowfall linear infinite;
+}
+
+.christmas-snowflake:not(:empty) {
+  background: none;
+  line-height: 1;
+}
+
+.light .christmas-snowflake {
+  background: radial-gradient(circle, rgba(186, 230, 253, 0.85) 0%, rgba(125, 211, 252, 0.35) 70%, transparent 100%);
+  color: rgba(56, 189, 248, 0.65);
+}
+
+.light .christmas-snowflake:not(:empty) {
+  background: none;
+}
+
+.christmas-shooting-star {
+  width: 96px;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(254, 249, 195, 0.85) 70%, rgba(255, 255, 255, 1) 100%);
+  box-shadow: 0 0 8px rgba(254, 249, 195, 0.7);
+  will-change: transform, opacity;
+  animation: christmas-shooting-star 1.35s ease-out forwards;
+}
+
+.christmas-sleigh {
+  left: -200px;
+  will-change: transform, opacity;
+  animation: christmas-sleigh-fly 14s linear forwards;
+}
+
+.light .christmas-sleigh {
+  color: rgba(51, 65, 85, 0.72);
+}
+
+@keyframes christmas-snowfall {
+  0% {
+    transform: translate3d(0, -6vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 16px), 50vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+@keyframes christmas-shooting-star {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scaleX(0.4);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(180px, 90px, 0) scaleX(1.1);
+  }
+}
+
+@keyframes christmas-sleigh-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  8% {
+    opacity: 0.92;
+  }
+  25% {
+    transform: translate3d(30vw, -12px, 0) scale(0.95);
+  }
+  50% {
+    transform: translate3d(62vw, 6px, 0) scale(1);
+  }
+  75% {
+    transform: translate3d(92vw, -10px, 0) scale(0.95);
+  }
+  92% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(100vw + 240px), 4px, 0) scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snowflake,
+  .christmas-shooting-star,
+  .christmas-sleigh {
+    display: none !important;
+  }
+}
+
 @keyframes shimmer {
   0% {
     transform: translateX(-100%);

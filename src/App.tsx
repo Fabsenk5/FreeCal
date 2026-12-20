@@ -9,6 +9,7 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { ValentineProvider, useValentineMode } from "./contexts/ValentineContext";
 import { BirthdayProvider, useBirthdayMode } from "./contexts/BirthdayContext";
+import { ChristmasProvider, useChristmas } from "./contexts/ChristmasContext";
 import { RelationshipRequestModal } from "./components/notifications/RelationshipRequestModal";
 import { PwaLifecycle } from "./components/pwa/PwaLifecycle";
 import { Toaster } from "./components/ui/sonner";
@@ -23,12 +24,16 @@ const ValentineWelcome = lazy(() =>
 const BirthdayWelcome = lazy(() =>
   import("./components/birthday/BirthdayWelcome").then((m) => ({ default: m.BirthdayWelcome }))
 );
+const ChristmasOverlay = lazy(() =>
+  import("./components/christmas/ChristmasOverlay").then((m) => ({ default: m.ChristmasOverlay }))
+);
 
 function SeasonalOverlays() {
   const { isValentineMode } = useValentineMode();
   const { isBirthdayMode } = useBirthdayMode();
+  const { isChristmasMode } = useChristmas();
 
-  if (!isValentineMode && !isBirthdayMode) return null;
+  if (!isValentineMode && !isBirthdayMode && !isChristmasMode) return null;
 
   return (
     <Suspense fallback={null}>
@@ -39,6 +44,7 @@ function SeasonalOverlays() {
         </>
       )}
       {isBirthdayMode && <BirthdayWelcome />}
+      {isChristmasMode && <ChristmasOverlay />}
     </Suspense>
   );
 }
@@ -63,13 +69,15 @@ const App = () => {
         <AuthProvider>
           <ValentineProvider>
             <BirthdayProvider>
-              <div className="min-h-screen min-h-[100dvh]">
-                <RouterProvider router={router} />
-                <RelationshipRequestModal />
-                <SeasonalOverlays />
-                <PwaLifecycle />
-                <Toaster />
-              </div>
+              <ChristmasProvider>
+                <div className="min-h-screen min-h-[100dvh]">
+                  <RouterProvider router={router} />
+                  <RelationshipRequestModal />
+                  <SeasonalOverlays />
+                  <PwaLifecycle />
+                  <Toaster />
+                </div>
+              </ChristmasProvider>
             </BirthdayProvider>
           </ValentineProvider>
         </AuthProvider>

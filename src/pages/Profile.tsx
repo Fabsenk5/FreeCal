@@ -15,7 +15,7 @@ import { ColorPicker } from '@/components/profile/ColorPicker';
 import { PendingRequestsSection } from '@/components/profile/PendingRequestsSection';
 import { AdminPanel } from '@/components/profile/AdminPanel';
 import { DataExport } from '@/components/profile/DataExport';
-import { AdminBirthdayToggle, AdminValentineToggle } from '@/components/profile/AdminDevToggles';
+import { AdminBirthdayToggle, AdminChristmasToggle, AdminValentineToggle } from '@/components/profile/AdminDevToggles';
 import { RelationshipsSection } from '@/components/profile/RelationshipsSection';
 import { PwaInstallCard } from '@/components/pwa/PwaLifecycle';
 import { useTheme, type ThemeMode } from '@/contexts/ThemeContext';
@@ -365,6 +365,7 @@ export function Profile() {
           <div className="mb-6">
             <AdminValentineToggle />
             <AdminBirthdayToggle />
+            <AdminChristmasToggle />
             <div className="mt-4">
               <AdminPanel />
             </div>
