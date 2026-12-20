@@ -77,7 +77,7 @@ const MARKER_ICONS: Record<'visited' | 'wishlist' | 'shared', DivIcon> = {
 };
 
 // Component to handle map click for adding new location
-function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number, lng: number) => void }) {
+function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number, lng: number) => void }): null {
     useMapEvents({
         click: (e) => {
             onLocationSelect(e.latlng.lat, e.latlng.lng);
@@ -87,7 +87,7 @@ function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number,
 }
 
 // Component to center map on user's location
-function LocationCenterer({ userLocation }: { userLocation: [number, number] | null }) {
+function LocationCenterer({ userLocation }: { userLocation: [number, number] | null }): null {
     const map = useMap();
 
     useEffect(() => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { indexEventsByDay, toLocalDayKey } from './MonthView';
+import { indexEventsByDay, toLocalDayKey } from './monthViewUtils';
 import type { CalendarEvent } from '@/data/mockData';
 
 function makeEvent(id: string, start: Date, end: Date): CalendarEvent {

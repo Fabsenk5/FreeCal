@@ -1,21 +1,22 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Loader2, CalendarPlus } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
 import { InviteInbox } from '@/components/notifications/InviteInbox';
 import { MonthView } from '@/components/calendar/MonthView';
+import { CalendarToolbar, type CalendarPersonOption, type CalendarSearchHit } from '@/components/calendar/CalendarToolbar';
+import { EventDetailsDialog } from '@/components/calendar/EventDetailsDialog';
 import { useEvents, buildEventsQueryOptions } from '@/hooks/useEvents';
+import { useCalendarRealtime } from '@/hooks/useCalendarRealtime';
 import { useRelationships } from '@/hooks/useRelationships';
-import { formatDate, getMonthName } from '@/utils/dateUtils';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { formatDate } from '@/utils/dateUtils';
 import { EventCard } from '@/components/calendar/EventCard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { deleteEvent, excludeOccurrence, EventWithAttendees } from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { ValentineCountdown } from '@/components/valentine/ValentineCountdown';
 import { BirthdayCountdown } from '@/components/birthday/BirthdayCountdown';
 import { useValentineEvent } from '@/hooks/useValentineEvent';
@@ -28,25 +29,13 @@ import {
   writeNativeEvent,
   type NativeWriteEvent,
 } from '@/lib/nativeBridge';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { EventComments } from '@/components/calendar/EventComments';
-import { EventChecklist } from '@/components/calendar/EventChecklist';
 import { CalendarEvent } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 
-// Events flowing through this view may carry the special-event flag injected
-// by useBirthdayEvent (not part of the shared EventWithAttendees type).
 type ViewEvent = EventWithAttendees & { isBirthdayEvent?: boolean };
 type MappedCalendarEvent = CalendarEvent & { isBirthdayEvent?: boolean };
-
-/** RSVP status of the current user for events they attend (not own events). */
 type MyAttendanceStatus = 'pending' | 'declined' | null;
 
-/**
- * Resolve the current user's attendee status for an event. Returns null for
- * own events, non-attendees and events without attendee details (defensive:
- * missing details -> no visual marking).
- */
 function getMyAttendanceStatus(event: EventWithAttendees, userId: string | undefined): MyAttendanceStatus {
   if (!userId || event.user_id === userId) return null;
   const detail = event.attendees_details?.find((a) => (a.userId ?? a.user_id) === userId);
@@ -54,18 +43,12 @@ function getMyAttendanceStatus(event: EventWithAttendees, userId: string | undef
   return detail.status === 'pending' || detail.status === 'declined' ? detail.status : null;
 }
 
-/** travel_time is stored as text; only plain minute values are displayable. */
 function parseTravelTime(travelTime: string | null): number | undefined {
   if (!travelTime) return undefined;
   const minutes = parseInt(travelTime, 10);
   return Number.isNaN(minutes) ? undefined : minutes;
 }
 
-/**
- * Map a FreeCal event to the native write payload. Recurring instances are
- * written as single events at their occurrence date (no RRULE), so the
- * exported event matches what the user sees.
- */
 function toNativeWriteEvent(event: EventWithAttendees, isRecurringInstance: boolean): NativeWriteEvent {
   return {
     title: event.title || '(No title)',
@@ -82,7 +65,6 @@ function toNativeWriteEvent(event: EventWithAttendees, isRecurringInstance: bool
   };
 }
 
-/** Map a (possibly expanded recurring) event to the shape the view components expect. */
 function toCalendarEvent(e: ViewEvent, myStatus: MyAttendanceStatus): MappedCalendarEvent {
   return {
     id: e.id,
@@ -95,7 +77,6 @@ function toCalendarEvent(e: ViewEvent, myStatus: MyAttendanceStatus): MappedCale
     attendeeIds: e.attendees || [],
     viewerIds: e.viewers || [],
     isViewer: e.isViewer,
-    // Declined invitations are visually de-emphasized with a muted color.
     color: myStatus === 'declined' ? 'hsl(215, 16%, 47%)' : e.creator_color || 'hsl(217, 91%, 60%)',
     creatorName: e.creator_name,
     location: e.location || undefined,
@@ -113,7 +94,6 @@ function toCalendarEvent(e: ViewEvent, myStatus: MyAttendanceStatus): MappedCale
   };
 }
 
-/** Multi-day aware date filter (date-only comparison, inclusive). */
 function getEventsForDate<T extends { start_time: string; end_time: string }>(events: T[], date: Date | null): T[] {
   if (!date) return [];
 
@@ -121,7 +101,6 @@ function getEventsForDate<T extends { start_time: string; end_time: string }>(ev
     const startDate = new Date(event.start_time);
     const endDate = new Date(event.end_time);
 
-    // Set time to midnight for accurate date-only comparison
     const checkDate = new Date(date);
     checkDate.setHours(0, 0, 0, 0);
 
@@ -131,7 +110,6 @@ function getEventsForDate<T extends { start_time: string; end_time: string }>(ev
     const eventEnd = new Date(endDate);
     eventEnd.setHours(0, 0, 0, 0);
 
-    // Event is on this date if the date falls between start and end (inclusive)
     return checkDate >= eventStart && checkDate <= eventEnd;
   });
 }
@@ -150,34 +128,29 @@ export function CalendarView({
   const navigate = useNavigate();
   const [currentDate, setCurrentDate] = useState(initialDate || new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate || new Date());
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  // Update view when initialDate changes (e.g. returning from creating an event)
   useEffect(() => {
     if (initialDate) {
       setCurrentDate(initialDate);
       setSelectedDate(initialDate);
     }
   }, [initialDate]);
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
-  // View range: visible month +/- 1 month (covers the spill-over weeks of the
-  // month grid). Memoized so the React Query key stays stable across renders;
-  // changing the month moves the range and triggers a new ranged fetch.
   const viewStart = useMemo(() => new Date(year, month - 1, 1), [year, month]);
   const viewEnd = useMemo(() => new Date(year, month + 2, 0, 23, 59, 59, 999), [year, month]);
 
-  // P4: server-side range filter; recurring series are always included and
-  // their occurrences inside the range are expanded client-side below.
   const { events: rawEvents, loading, refreshEvents } = useEvents({ rangeStart: viewStart, rangeEnd: viewEnd });
-  const valentineEvents = useValentineEvent(rawEvents); // Inject Valentine event
-  const birthdayEvents = useBirthdayEvent(valentineEvents); // Inject Birthday events
+  const valentineEvents = useValentineEvent(rawEvents);
+  const birthdayEvents = useBirthdayEvent(valentineEvents);
 
-  // Expand recurring events over the same range (memoized — this is the
-  // expensive transformation and must not re-run on unrelated re-renders).
   const events = useMemo(
     () => expandRecurringEvents(birthdayEvents, viewStart, viewEnd),
     [birthdayEvents, viewStart, viewEnd]
@@ -186,6 +159,9 @@ export function CalendarView({
   const { relationships, loading: relLoading } = useRelationships();
   const { profile, user } = useAuth();
   const queryClient = useQueryClient();
+
+  // Live Supabase Realtime sync (+ automatic fallback polling) for events & relationships.
+  const { syncStatus } = useCalendarRealtime(user?.id);
 
   // Prefetch adjacent months so prev/next month switches render instantaneously.
   useEffect(() => {
@@ -198,7 +174,54 @@ export function CalendarView({
     }
   }, [queryClient, user?.id, year, month]);
 
-  // RSVP status of the current user per event id (R19: pending/declined marking).
+  const peopleOptions = useMemo<CalendarPersonOption[]>(() => {
+    const list: CalendarPersonOption[] = [];
+    if (profile) {
+      list.push({
+        id: profile.id,
+        label: profile.display_name.split(' ')[0],
+        color: profile.calendar_color,
+      });
+    }
+    for (const rel of relationships) {
+      list.push({
+        id: rel.profile.id,
+        label: rel.profile.display_name.split(' ')[0],
+        color: rel.profile.calendar_color,
+      });
+    }
+    return list;
+  }, [profile, relationships]);
+
+  const filteredEvents = useMemo(() => {
+    if (!selectedPersonId) return events;
+    return events.filter(e =>
+      e.user_id === selectedPersonId ||
+      (e.attendees ?? []).includes(selectedPersonId) ||
+      (e.viewers ?? []).includes(selectedPersonId),
+    );
+  }, [events, selectedPersonId]);
+
+  const searchHits = useMemo<CalendarSearchHit[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return filteredEvents
+      .filter(e =>
+        (e.title || '').toLowerCase().includes(q) ||
+        (e.description || '').toLowerCase().includes(q) ||
+        (e.location || '').toLowerCase().includes(q) ||
+        (e.creator_name || '').toLowerCase().includes(q),
+      )
+      .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
+      .map(e => ({
+        id: e.id,
+        title: e.title,
+        start_time: e.start_time,
+        location: e.location,
+        color: e.creator_color,
+      }));
+  }, [filteredEvents, searchQuery]);
+
   const myAttendanceById = useMemo(() => {
     const map = new Map<string, 'pending' | 'declined'>();
     for (const e of events) {
@@ -209,13 +232,13 @@ export function CalendarView({
   }, [events, profile?.id]);
 
   const monthEvents = useMemo(
-    () => events.map((e) => toCalendarEvent(e, myAttendanceById.get(e.id) ?? null)),
-    [events, myAttendanceById]
+    () => filteredEvents.map((e) => toCalendarEvent(e, myAttendanceById.get(e.id) ?? null)),
+    [filteredEvents, myAttendanceById]
   );
 
   const selectedDateEvents = useMemo(
-    () => getEventsForDate(events, selectedDate),
-    [events, selectedDate]
+    () => getEventsForDate(filteredEvents, selectedDate),
+    [filteredEvents, selectedDate]
   );
 
   const sortedSelectedDateEvents = useMemo(
@@ -225,54 +248,49 @@ export function CalendarView({
     [selectedDateEvents]
   );
 
-  const handlePrevMonth = () => {
-    setCurrentDate(new Date(year, month - 1, 1));
-  };
-
-  const handleNextMonth = () => {
-    setCurrentDate(new Date(year, month + 1, 1));
-  };
+  const handlePrevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
+  const handleNextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
 
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
-    onSelectedDateChange?.(date); // Notify parent of date selection
+    onSelectedDateChange?.(date);
+  };
+
+  const handleSelectSearchHit = (hit: CalendarSearchHit) => {
+    const date = new Date(hit.start_time);
+    setCurrentDate(new Date(date.getFullYear(), date.getMonth(), 1));
+    setSelectedDate(date);
+    onSelectedDateChange?.(date);
+    setSelectedEventId(hit.id);
+    setSearchOpen(false);
+    setSearchQuery('');
   };
 
   const selectedEvent = events.find((e) => e.id === selectedEventId);
   const selectedEventStatus: MyAttendanceStatus = selectedEvent
     ? myAttendanceById.get(selectedEvent.id) ?? null
     : null;
+  const selectedCalendarEvent = selectedEvent
+    ? toCalendarEvent(selectedEvent, selectedEventStatus)
+    : null;
 
-  // FIXED: Edit event handler with proper state passing
   const handleEditEvent = () => {
     if (!selectedEvent) return;
-
-    console.log('CalendarView: Edit button clicked, event:', selectedEvent);
-
     if (onEditEvent) {
-      // For recurring event instances, restore the original DB ID so the
-      // edit form sends updates to the correct backend record.
       const eventForEdit = selectedEvent._originalEventId
         ? { ...selectedEvent, id: selectedEvent._originalEventId }
         : selectedEvent;
       onEditEvent(eventForEdit);
-    } else {
-      console.error('onEditEvent callback is not defined!');
     }
-
-    // Close dialog
     setSelectedEventId(null);
   };
 
   const handleDeleteEvent = async () => {
     if (!selectedEvent) return;
-
-    // For recurring event instances, use the original DB ID for the API call
     const eventIdForApi = selectedEvent._originalEventId || selectedEvent.id;
 
     try {
       await deleteEvent(eventIdForApi);
-
       toast.success('Event deleted successfully!');
       setSelectedEventId(null);
       setShowDeleteDialog(false);
@@ -293,7 +311,6 @@ export function CalendarView({
     try {
       const occurrenceDate = new Date(selectedEvent.start_time).toISOString();
       await excludeOccurrence(selectedEvent._originalEventId, occurrenceDate);
-
       toast.success('Occurrence removed!');
       setSelectedEventId(null);
       setShowDeleteDialog(false);
@@ -308,20 +325,12 @@ export function CalendarView({
     }
   };
 
-  // Share a single event with the iOS Calendar: Web Share API with the .ics
-  // file on capable browsers (iOS 15+ opens "Add to Calendar"), download
-  // fallback otherwise.
   const handleShareToiOS = async () => {
     if (!selectedEvent) return;
-
-    // Recurring instances carry the original DB id in _originalEventId, so
-    // the exported UID/RRULE refer to the actual stored event.
     const eventForExport = selectedEvent._originalEventId
       ? { ...selectedEvent, id: selectedEvent._originalEventId }
       : selectedEvent;
 
-    // Inside the native iOS app: insert the event directly into a calendar
-    // the user picks (native calendar picker + pre-filled confirm dialog).
     if (isNativeApp()) {
       try {
         const calendar = await pickNativeCalendar();
@@ -358,7 +367,6 @@ export function CalendarView({
         return;
       }
     } catch (err) {
-      // User dismissed the share sheet (AbortError) — fall through to download.
       console.warn('Web Share failed, falling back to download:', err);
     }
 
@@ -380,9 +388,14 @@ export function CalendarView({
       <MobileHeader
         title="FreeCal"
         rightAction={
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {syncStatus === 'live' && (
+              <span
+                className="h-2 w-2 rounded-full bg-emerald-500"
+                title="Echtzeit-Synchronisation aktiv"
+              />
+            )}
             <InviteInbox />
-            {/* Color legend - compact */}
             <div className="flex items-center gap-2">
               {profile && (
                 <div className="flex items-center gap-1">
@@ -406,9 +419,7 @@ export function CalendarView({
                   </span>
                 </div>
               ))}
-
             </div>
-
             <Button
               variant="default"
               size="sm"
@@ -421,250 +432,109 @@ export function CalendarView({
         }
       />
 
-      < div className="flex-1 overflow-y-auto pb-20 px-4" >
-        {/* Valentine's Day Countdown */}
+      <div className="flex-1 overflow-y-auto pb-20 px-4">
         <ValentineCountdown />
-
-        {/* Birthday Countdown */}
         <BirthdayCountdown />
 
-        {/* Month/Year navigation with dropdowns */}
-        < div className="flex items-center justify-between py-4 gap-4" >
-          <div className="flex items-center gap-2 flex-1">
-            {/* Month Selector */}
-            <Select
-              value={month.toString()}
-              onValueChange={(value) => {
-                const newMonth = parseInt(value);
-                setCurrentDate(new Date(year, newMonth, 1));
-              }}
-            >
-              <SelectTrigger className="w-[140px] bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: 12 }, (_, i) => (
-                  <SelectItem key={i} value={i.toString()}>
-                    {getMonthName(i)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <CalendarToolbar
+          year={year}
+          month={month}
+          onYearChange={y => setCurrentDate(new Date(y, month, 1))}
+          onMonthChange={m => setCurrentDate(new Date(year, m, 1))}
+          onPrevMonth={handlePrevMonth}
+          onNextMonth={handleNextMonth}
+          people={peopleOptions}
+          selectedPersonId={selectedPersonId}
+          onSelectPerson={setSelectedPersonId}
+          searchOpen={searchOpen}
+          onToggleSearch={() => {
+            setSearchOpen(prev => {
+              if (prev) setSearchQuery('');
+              return !prev;
+            });
+          }}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          searchHits={searchHits}
+          onSelectSearchHit={handleSelectSearchHit}
+        />
 
-            {/* Year Selector */}
-            <Select
-              value={year.toString()}
-              onValueChange={(value) => {
-                const newYear = parseInt(value);
-                setCurrentDate(new Date(newYear, month, 1));
-              }}
-            >
-              <SelectTrigger className="w-[100px] bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="2025">2025</SelectItem>
-                <SelectItem value="2026">2026</SelectItem>
-                <SelectItem value="2027">2027</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex gap-1 shrink-0">
-            <button
-              onClick={handlePrevMonth}
-              className="p-2 hover:bg-accent rounded-lg transition-colors"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              onClick={handleNextMonth}
-              className="p-2 hover:bg-accent rounded-lg transition-colors"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-        </div >
-
-        {/* Calendar */}
-        < MonthView
+        <MonthView
           year={year}
           month={month}
           events={monthEvents}
           selectedDate={selectedDate}
           onDateSelect={handleDateSelect}
           onQuickCreate={onQuickCreate}
+          onSwipePrevMonth={handlePrevMonth}
+          onSwipeNextMonth={handleNextMonth}
         />
 
-        {/* Events for selected date */}
-        {
-          selectedDate && (
-            <div className="mt-6">
-              {sortedSelectedDateEvents.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 px-4">
-                  <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-3">
-                    <span className="text-3xl">📅</span>
-                  </div>
-                  <p className="text-sm font-medium text-foreground mb-1">No events</p>
-                  <p className="text-xs text-muted-foreground text-center">
-                    You have no events scheduled for {formatDate(selectedDate)}
-                  </p>
+        {selectedDate && (
+          <div className="mt-6">
+            {sortedSelectedDateEvents.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 px-4">
+                <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-3">
+                  <span className="text-3xl">📅</span>
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  <h2 className="text-sm font-semibold text-muted-foreground px-1 mb-3">
-                    {formatDate(selectedDate)}
-                  </h2>
-                  {sortedSelectedDateEvents.map((e) => {
-                    const status = myAttendanceById.get(e.id) ?? null;
-                    return (
-                      <div
-                        key={e.id}
-                        className={cn(
-                          'relative',
-                          status === 'pending' && 'opacity-70',
-                          status === 'declined' && 'opacity-50'
-                        )}
-                      >
-                        {status && (
-                          <Badge
-                            variant={status === 'pending' ? 'outline' : 'secondary'}
-                            className="absolute top-2 right-2 z-10 px-1.5 py-0 text-[10px]"
-                          >
-                            {status === 'pending' ? 'Pending' : 'Declined'}
-                          </Badge>
-                        )}
-                        <EventCard
-                          event={toCalendarEvent(e, status)}
-                          onClick={() => setSelectedEventId(e.id)}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )
-        }
-      </div >
-
-      {/* Event details dialog */}
-      < Dialog open={!!selectedEventId} onOpenChange={() => setSelectedEventId(null)}>
-        <DialogContent className="max-w-[90%] rounded-xl">
-          <DialogHeader>
-            <DialogTitle>Event Details</DialogTitle>
-          </DialogHeader>
-          {selectedEvent && (
-            <div className="space-y-4">
-              <Tabs defaultValue="info" className="w-full">
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="info">Info</TabsTrigger>
-                  <TabsTrigger value="checklist">Checklist</TabsTrigger>
-                  <TabsTrigger value="comments">Comments</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="info" className="space-y-4">
-                  {selectedEventStatus && (
-                    <div className="flex items-center gap-2">
-                      <Badge variant={selectedEventStatus === 'pending' ? 'outline' : 'secondary'}>
-                        {selectedEventStatus === 'pending' ? 'Pending' : 'Declined'}
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {selectedEventStatus === 'pending'
-                          ? 'You have not responded to this invitation yet.'
-                          : 'You declined this invitation.'}
-                      </span>
-                    </div>
-                  )}
-                  <div className={cn(
-                    selectedEventStatus === 'pending' && 'opacity-70',
-                    selectedEventStatus === 'declined' && 'opacity-50'
-                  )}>
-                    <EventCard event={toCalendarEvent(selectedEvent, selectedEventStatus)} />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      className="flex-1"
-                      variant="outline"
-                      onClick={handleShareToiOS}
+                <p className="text-sm font-medium text-foreground mb-1">No events</p>
+                <p className="text-xs text-muted-foreground text-center">
+                  You have no events scheduled for {formatDate(selectedDate)}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <h2 className="text-sm font-semibold text-muted-foreground px-1 mb-3">
+                  {formatDate(selectedDate)}
+                </h2>
+                {sortedSelectedDateEvents.map((e) => {
+                  const status = myAttendanceById.get(e.id) ?? null;
+                  return (
+                    <div
+                      key={e.id}
+                      className={cn(
+                        'relative',
+                        status === 'pending' && 'opacity-70',
+                        status === 'declined' && 'opacity-50'
+                      )}
                     >
-                      <CalendarPlus className="w-4 h-4 mr-2" />
-                      Add to iOS Calendar
-                    </Button>
-                    {/* Allow editing/deleting own events */}
-                    {profile && selectedEvent.user_id === profile.id && (
-                      <>
-                        <Button
-                          className="flex-1"
-                          variant="outline"
-                          onClick={handleEditEvent}
+                      {status && (
+                        <Badge
+                          variant={status === 'pending' ? 'outline' : 'secondary'}
+                          className="absolute top-2 right-2 z-10 px-1.5 py-0 text-[10px]"
                         >
-                          Edit
-                        </Button>
-                        <Button
-                          className="flex-1"
-                          variant="destructive"
-                          onClick={() => {
-                            if (selectedEvent._originalEventId) {
-                              // Recurring event instance — ask user
-                              setShowDeleteDialog(true);
-                            } else {
-                              // Non-recurring — delete directly
-                              handleDeleteEvent();
-                            }
-                          }}
-                        >
-                          Delete
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="checklist">
-                  <EventChecklist eventId={selectedEvent._originalEventId || selectedEvent.id} />
-                </TabsContent>
-
-                <TabsContent value="comments">
-                  <EventComments eventId={selectedEvent._originalEventId || selectedEvent.id} />
-                </TabsContent>
-              </Tabs>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog >
-
-      {/* Delete confirmation dialog for recurring events */}
-      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <DialogContent className="max-w-[90%] rounded-xl">
-          <DialogHeader>
-            <DialogTitle>Delete Recurring Event</DialogTitle>
-            <DialogDescription>
-              This event is part of a recurring series. What would you like to delete?
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-2 pt-2">
-            <Button
-              variant="outline"
-              onClick={handleExcludeOccurrence}
-            >
-              This occurrence only
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteEvent}
-            >
-              Entire series
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => setShowDeleteDialog(false)}
-            >
-              Cancel
-            </Button>
+                          {status === 'pending' ? 'Pending' : 'Declined'}
+                        </Badge>
+                      )}
+                      <EventCard
+                        event={toCalendarEvent(e, status)}
+                        onClick={() => setSelectedEventId(e.id)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </DialogContent>
-      </Dialog>
-    </div >
+        )}
+      </div>
+
+      <EventDetailsDialog
+        event={selectedEvent}
+        calendarEvent={selectedCalendarEvent}
+        status={selectedEventStatus}
+        canEdit={Boolean(profile && selectedEvent && selectedEvent.user_id === profile.id)}
+        open={!!selectedEventId}
+        onOpenChange={() => setSelectedEventId(null)}
+        onShareToiOS={handleShareToiOS}
+        onEdit={handleEditEvent}
+        onDeleteDirect={handleDeleteEvent}
+        onRequestDeleteRecurring={() => setShowDeleteDialog(true)}
+        showDeleteDialog={showDeleteDialog}
+        onShowDeleteDialogChange={setShowDeleteDialog}
+        onExcludeOccurrence={handleExcludeOccurrence}
+        onDeleteSeries={handleDeleteEvent}
+      />
+    </div>
   );
 }

@@ -1,18 +1,22 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpDown, Check, Pencil, Plus, Search, Share2, ShoppingCart, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpDown, Check, Pencil, Plus, Search, Share2, ShoppingCart, Trash2, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     deleteShoppingList,
+    type PantryItem,
     type ShoppingItem,
     type ShoppingListSummary,
 } from '@/lib/api';
 import {
     useBuyShoppingItem,
+    useDeleteShoppingItem,
+    useOfflineSync,
     usePantry,
     useReopenShoppingItem,
     useShoppingItems,
     useShoppingLists,
     useShoppingRealtime,
+    useUpdateShoppingItem,
 } from '@/hooks/useShopping';
 import { useAuth } from '@/contexts/AuthContext';
 import { MobileHeader } from '@/components/calendar/MobileHeader';
@@ -42,6 +46,7 @@ import { ListFormDialog } from '@/components/shopping/ListFormDialog';
 import { ShareListDialog } from '@/components/shopping/ShareListDialog';
 import { ShoppingSearchSheet } from '@/components/shopping/ShoppingSearchSheet';
 import { ShoppingTile } from '@/components/shopping/ShoppingTile';
+import { EditShoppingItemDialog } from '@/components/shopping/EditShoppingItemDialog';
 import { PantryView } from '@/components/shopping/PantryView';
 import { itemIcon } from '@/components/shopping/categoryIcons';
 import { InitialAvatar } from '@/components/moodboards/InitialAvatar';
@@ -50,11 +55,38 @@ import { cn } from '@/lib/utils';
 type Segment = 'lists' | 'pantry';
 type SortMode = 'aisle' | 'alpha' | 'recent';
 
+const SORT_MODE_STORAGE_KEY = 'freecal_shopping_sort_mode';
+const SELECTED_LIST_STORAGE_KEY = 'freecal_shopping_selected_list_id';
+
 const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
     { id: 'aisle', label: 'Nach Gang (Standard)' },
     { id: 'alpha', label: 'Alphabetisch (A–Z)' },
     { id: 'recent', label: 'Zuletzt hinzugefügt' },
 ];
+
+function readStorage(key: string): string | null {
+    try {
+        return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+    } catch {
+        return null;
+    }
+}
+
+function writeStorage(key: string, value: string | null): void {
+    try {
+        if (typeof window === 'undefined') return;
+        if (value === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, value);
+    } catch {
+        // ignore storage errors
+    }
+}
+
+function readInitialSortMode(): SortMode {
+    const saved = readStorage(SORT_MODE_STORAGE_KEY);
+    if (saved === 'aisle' || saved === 'alpha' || saved === 'recent') return saved;
+    return 'aisle';
+}
 
 /**
  * Shopping tab: Bring!-style lists ("Listen") + the shared household
@@ -64,13 +96,28 @@ const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
 export function Shopping() {
     const { user } = useAuth();
     const { syncStatus } = useShoppingRealtime(user?.id);
+    const { isOnline, pendingCount } = useOfflineSync();
     const { lists, loading: listsLoading, refreshLists } = useShoppingLists();
     const [segment, setSegment] = useState<Segment>('lists');
-    const [selectedListId, setSelectedListId] = useState<string | null>(null);
+    const [selectedListId, setSelectedListId] = useState<string | null>(() =>
+        readStorage(SELECTED_LIST_STORAGE_KEY),
+    );
     const [showCreate, setShowCreate] = useState(false);
     const [editingList, setEditingList] = useState<ShoppingListSummary | null>(null);
     const [sharingList, setSharingList] = useState<ShoppingListSummary | null>(null);
     const [deletingList, setDeletingList] = useState<ShoppingListSummary | null>(null);
+
+    const selectList = (id: string | null) => {
+        setSelectedListId(id);
+        writeStorage(SELECTED_LIST_STORAGE_KEY, id);
+    };
+
+    // Clear stale persisted list selection once lists finish loading.
+    useEffect(() => {
+        if (!listsLoading && selectedListId && !lists.some(l => l.id === selectedListId)) {
+            selectList(null);
+        }
+    }, [lists, listsLoading, selectedListId]);
 
     const selectedList = lists.find(l => l.id === selectedListId) ?? null;
     const pantryOwners = useMemo(
@@ -90,7 +137,7 @@ export function Shopping() {
         try {
             await deleteShoppingList(deletingList.id);
             toast.success('Liste gelöscht');
-            if (selectedListId === deletingList.id) setSelectedListId(null);
+            if (selectedListId === deletingList.id) selectList(null);
             handleChanged();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Löschen fehlgeschlagen');
@@ -104,22 +151,40 @@ export function Shopping() {
             <MobileHeader
                 title="Einkauf"
                 showBack={!!selectedList}
-                onBack={() => setSelectedListId(null)}
+                onBack={() => selectList(null)}
                 rightAction={
                     <div className="flex items-center gap-2">
-                        {syncStatus !== 'connecting' && (
+                        {!isOnline ? (
                             <span
-                                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-                                title={syncStatus === 'live' ? 'Echtzeit-Synchronisation aktiv' : 'Fallback-Polling alle 15s'}
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                                title="Offline-Modus aktiv – Änderungen werden automatisch synchronisiert"
                             >
-                                <span
-                                    className={cn(
-                                        'h-1.5 w-1.5 rounded-full',
-                                        syncStatus === 'live' ? 'bg-emerald-500' : 'bg-amber-500',
-                                    )}
-                                />
-                                {syncStatus === 'live' ? 'Live' : 'Sync'}
+                                <WifiOff className="h-3 w-3" />
+                                Offline{pendingCount > 0 ? ` (${pendingCount})` : ''}
                             </span>
+                        ) : pendingCount > 0 ? (
+                            <span
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                                title="Ausstehende Offline-Änderungen werden synchronisiert"
+                            >
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                Ausstehend ({pendingCount})
+                            </span>
+                        ) : (
+                            syncStatus !== 'connecting' && (
+                                <span
+                                    className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                                    title={syncStatus === 'live' ? 'Echtzeit-Synchronisation aktiv' : 'Fallback-Polling alle 15s'}
+                                >
+                                    <span
+                                        className={cn(
+                                            'h-1.5 w-1.5 rounded-full',
+                                            syncStatus === 'live' ? 'bg-emerald-500' : 'bg-amber-500',
+                                        )}
+                                    />
+                                    {syncStatus === 'live' ? 'Live' : 'Sync'}
+                                </span>
+                            )
                         )}
                         {segment === 'lists' && !selectedList && (
                             <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => setShowCreate(true)}>
@@ -163,6 +228,7 @@ export function Shopping() {
                 ) : selectedList ? (
                     <ListDetail
                         list={selectedList}
+                        pantry={pantry}
                         onChanged={handleChanged}
                         onShare={() => setSharingList(selectedList)}
                         onEdit={() => setEditingList(selectedList)}
@@ -195,7 +261,7 @@ export function Shopping() {
                             <ShoppingListCard
                                 key={list.id}
                                 list={list}
-                                onOpen={selected => setSelectedListId(selected.id)}
+                                onOpen={selected => selectList(selected.id)}
                             />
                         ))}
                     </div>
@@ -238,12 +304,13 @@ export function Shopping() {
 
 function ListDetail({
     list,
-    onChanged,
+    pantry,
     onShare,
     onEdit,
     onDelete,
 }: {
     list: ShoppingListSummary;
+    pantry: PantryItem[];
     onChanged: () => void;
     onShare: () => void;
     onEdit: () => void;
@@ -252,9 +319,17 @@ function ListDetail({
     const { openItems, boughtItems, loading, refreshItems } = useShoppingItems(list.id);
     const buyMutation = useBuyShoppingItem(list);
     const reopenMutation = useReopenShoppingItem(list.id);
+    const updateMutation = useUpdateShoppingItem(list.id);
+    const deleteMutation = useDeleteShoppingItem(list.id);
     const [showSearch, setShowSearch] = useState(false);
-    const [sortMode, setSortMode] = useState<SortMode>('aisle');
+    const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
+    const [sortMode, setSortMode] = useState<SortMode>(readInitialSortMode);
     const buyingId = buyMutation.isPending ? (buyMutation.variables?.id ?? null) : null;
+
+    const handleChangeSortMode = (mode: SortMode) => {
+        setSortMode(mode);
+        writeStorage(SORT_MODE_STORAGE_KEY, mode);
+    };
 
     const grouped = useMemo(
         () => groupItemsByCategory(openItems, list.template),
@@ -310,7 +385,7 @@ function ListDetail({
                             {SORT_OPTIONS.map(option => (
                                 <DropdownMenuItem
                                     key={option.id}
-                                    onClick={() => setSortMode(option.id)}
+                                    onClick={() => handleChangeSortMode(option.id)}
                                     className="flex items-center justify-between gap-3"
                                 >
                                     <span>{option.label}</span>
@@ -350,7 +425,14 @@ function ListDetail({
                 </div>
             ) : sortMode === 'aisle' ? (
                 grouped.map(({ category, items }) => (
-                    <CategorySection key={category.id} categoryId={category.id} items={items} onBuy={handleBuy} busyId={buyingId} />
+                    <CategorySection
+                        key={category.id}
+                        categoryId={category.id}
+                        items={items}
+                        onBuy={handleBuy}
+                        onEdit={setEditingItem}
+                        busyId={buyingId}
+                    />
                 ))
             ) : (
                 <div className="grid grid-cols-3 gap-2">
@@ -363,6 +445,7 @@ function ListDetail({
                             tone="open"
                             disabled={buyingId === item.id}
                             onClick={() => handleBuy(item)}
+                            onEdit={() => setEditingItem(item)}
                         />
                     ))}
                 </div>
@@ -406,9 +489,28 @@ function ListDetail({
                 list={list}
                 openItems={openItems}
                 boughtItems={boughtItems}
+                pantry={pantry}
                 open={showSearch}
                 onOpenChange={setShowSearch}
                 onAdded={refreshItems}
+            />
+
+            <EditShoppingItemDialog
+                item={editingItem}
+                template={list.template}
+                open={!!editingItem}
+                onOpenChange={open => !open && setEditingItem(null)}
+                saving={updateMutation.isPending || deleteMutation.isPending}
+                onSave={updates => {
+                    if (!editingItem) return;
+                    updateMutation.mutate({ itemId: editingItem.id, updates });
+                    setEditingItem(null);
+                }}
+                onDelete={() => {
+                    if (!editingItem) return;
+                    deleteMutation.mutate(editingItem);
+                    setEditingItem(null);
+                }}
             />
         </div>
     );

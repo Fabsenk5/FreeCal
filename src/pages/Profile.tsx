@@ -6,70 +6,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Plus, Mail, UserPlus, Trash2, Loader2, LogOut, BellRing } from 'lucide-react';
+import { Mail, Loader2, LogOut, BellRing } from 'lucide-react';
 import { toast } from 'sonner';
-import { createRelationship, deleteRelationship, api } from '@/lib/api';
+import { api } from '@/lib/api';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useNavigate } from 'react-router-dom';
 import { ColorPicker } from '@/components/profile/ColorPicker';
 import { PendingRequestsSection } from '@/components/profile/PendingRequestsSection';
 import { AdminPanel } from '@/components/profile/AdminPanel';
 import { DataExport } from '@/components/profile/DataExport';
-import { useValentine } from '@/contexts/ValentineContext';
-import { useBirthday } from '@/contexts/BirthdayContext';
-import { Heart, PartyPopper } from 'lucide-react';
-
-function AdminValentineToggle() {
-  const { devModeEnabled, toggleDevMode } = useValentine();
-
-  return (
-    <div className="bg-gradient-to-r from-pink-50 to-red-50 dark:from-pink-950/20 dark:to-red-950/20 p-4 rounded-xl border border-pink-200 dark:border-pink-800">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Heart className={`w-5 h-5 ${devModeEnabled ? 'text-red-500 fill-red-500 animate-pulse' : 'text-muted-foreground'}`} />
-          <div>
-            <h3 className="text-sm font-semibold text-pink-700 dark:text-pink-300">Valentine's Test Mode</h3>
-            <p className="text-xs text-muted-foreground">Force enable Valentine's features globally for this session</p>
-          </div>
-        </div>
-        <Button
-          variant={devModeEnabled ? "default" : "outline"}
-          size="sm"
-          onClick={toggleDevMode}
-          className={devModeEnabled ? "bg-red-500 hover:bg-red-600 border-0" : "border-pink-200 hover:border-pink-300"}
-        >
-          {devModeEnabled ? 'Deactivate' : 'Activate'}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function AdminBirthdayToggle() {
-  const { devModeEnabled, toggleDevMode } = useBirthday();
-
-  return (
-    <div className="bg-gradient-to-r from-fuchsia-50 to-purple-50 dark:from-fuchsia-950/20 dark:to-purple-950/20 p-4 rounded-xl border border-fuchsia-200 dark:border-fuchsia-800 mt-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <PartyPopper className={`w-5 h-5 ${devModeEnabled ? 'text-fuchsia-500 animate-bounce' : 'text-muted-foreground'}`} />
-          <div>
-            <h3 className="text-sm font-semibold text-fuchsia-700 dark:text-fuchsia-300">Birthday Test Mode</h3>
-            <p className="text-xs text-muted-foreground">Force enable Birthday features globally for this session</p>
-          </div>
-        </div>
-        <Button
-          variant={devModeEnabled ? "default" : "outline"}
-          size="sm"
-          onClick={toggleDevMode}
-          className={devModeEnabled ? "bg-fuchsia-500 hover:bg-fuchsia-600 border-0 text-white" : "border-fuchsia-200 hover:border-fuchsia-300"}
-        >
-          {devModeEnabled ? 'Deactivate' : 'Activate'}
-        </Button>
-      </div>
-    </div>
-  );
-}
+import { AdminBirthdayToggle, AdminValentineToggle } from '@/components/profile/AdminDevToggles';
+import { RelationshipsSection } from '@/components/profile/RelationshipsSection';
 
 export function Profile() {
   const { profile, user, updateProfile, signOut, updatePassword } = useAuth();
@@ -80,9 +27,6 @@ export function Profile() {
   const [email, setEmail] = useState(profile?.email || '');
   const [calendarColor, setCalendarColor] = useState(profile?.calendar_color || 'hsl(217, 91%, 60%)');
   const [saving, setSaving] = useState(false);
-  const [addDialogOpen, setAddDialogOpen] = useState(false);
-  const [searchEmail, setSearchEmail] = useState('');
-  const [searching, setSearching] = useState(false);
 
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -166,50 +110,6 @@ export function Profile() {
     } catch (error) {
       console.error('Update color error:', error);
       toast.error('Failed to update color');
-    }
-  };
-
-  const handleAddRelationship = async () => {
-    if (!user || !searchEmail.trim()) return;
-
-    setSearching(true);
-
-    try {
-      await createRelationship(user.id, searchEmail.trim());
-
-      toast.success('Request sent!', {
-        description: 'You will see their calendar once they accept your request.',
-      });
-
-      setSearchEmail('');
-      setAddDialogOpen(false);
-      refreshRelationships();
-    } catch (err: unknown) {
-      console.error('Add relationship error:', err);
-      toast.error(`Error: ${err instanceof Error ? err.message : 'Unknown error'}`, {
-        description: 'Copy this error and paste in chat for help',
-        duration: 10000,
-      });
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const handleRemoveRelationship = async (relationshipId: string, userName: string) => {
-    try {
-      await deleteRelationship(relationshipId);
-
-      toast.success('Relationship removed', {
-        description: `${userName} has been removed from your relationships.`,
-      });
-
-      refreshRelationships();
-    } catch (err: unknown) {
-      console.error('Remove relationship error:', err);
-      toast.error(`Error: ${err instanceof Error ? err.message : 'Unknown error'}`, {
-        description: 'Copy this error and paste in chat for help',
-        duration: 10000,
-      });
     }
   };
 
@@ -413,71 +313,11 @@ export function Profile() {
           <DataExport />
         </div>
 
-        {/* Relationships */}
-        <div className="pb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold">Relationships</h2>
-            <Button
-              size="sm"
-              onClick={() => setAddDialogOpen(true)}
-              className="flex items-center gap-1"
-            >
-              <Plus className="w-4 h-4" />
-              Add
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            {relationships.map((rel) => (
-              <div
-                key={rel.id}
-                className="bg-card rounded-xl p-4 flex items-center gap-3"
-              >
-                <div className="flex items-center gap-3 flex-1">
-                  <div
-                    className="w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold text-white shadow-sm"
-                    style={{ backgroundColor: rel.profile.calendar_color }}
-                  >
-                    {rel.profile.display_name.split(' ').map((n) => n[0]).join('')}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-sm">
-                      {rel.profile.display_name}
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      {rel.profile.email}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    handleRemoveRelationship(rel.id, rel.profile.display_name)
-                  }
-                  className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            ))}
-
-            {relationships.length === 0 && (
-              <button
-                onClick={() => setAddDialogOpen(true)}
-                className="w-full mt-3 bg-muted/50 hover:bg-muted rounded-xl p-6 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-border transition-colors"
-              >
-                <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                  <UserPlus className="w-6 h-6 text-primary" />
-                </div>
-                <p className="text-sm font-medium">Add New Relationship</p>
-                <p className="text-xs text-muted-foreground">
-                  Connect with partners or family members
-                </p>
-              </button>
-            )}
-          </div>
-        </div>
+        <RelationshipsSection
+          userId={user?.id}
+          relationships={relationships}
+          onChanged={refreshRelationships}
+        />
 
         {/* Pending Requests */}
         <PendingRequestsSection />
@@ -510,54 +350,6 @@ export function Profile() {
           </div>
         </div>
       </div>
-
-      {/* Add Relationship Dialog */}
-      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <DialogContent className="max-w-[90%] rounded-xl">
-          <DialogHeader>
-            <DialogTitle>Add Relationship</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="search-email">Enter Email Address</Label>
-              <Input
-                id="search-email"
-                type="email"
-                placeholder="partner@example.com"
-                value={searchEmail}
-                onChange={(e) => setSearchEmail(e.target.value)}
-                className="bg-card"
-              />
-              <p className="text-xs text-muted-foreground">
-                Search for users by their email address
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1"
-                onClick={() => setAddDialogOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                className="flex-1"
-                onClick={handleAddRelationship}
-                disabled={searching || !searchEmail.trim()}
-              >
-                {searching ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Searching...
-                  </>
-                ) : (
-                  'Add Connection'
-                )}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Change Password Dialog */}
       <Dialog open={passwordDialogOpen} onOpenChange={setPasswordDialogOpen}>

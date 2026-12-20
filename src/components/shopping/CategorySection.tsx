@@ -7,11 +7,12 @@ interface CategorySectionProps {
     categoryId: string;
     items: ShoppingItem[];
     onBuy: (item: ShoppingItem) => void;
+    onEdit?: (item: ShoppingItem) => void;
     busyId?: string | null;
 }
 
 /** One auto-sorted supermarket aisle group ("Obst & Gemüse", "Milch, Eier & Käse", …). */
-export function CategorySection({ categoryId, items, onBuy, busyId }: CategorySectionProps) {
+export function CategorySection({ categoryId, items, onBuy, onEdit, busyId }: CategorySectionProps) {
     const HeaderIcon = categoryIcon(categoryId);
 
     return (
@@ -33,6 +34,7 @@ export function CategorySection({ categoryId, items, onBuy, busyId }: CategorySe
                         tone="open"
                         disabled={busyId === item.id}
                         onClick={() => onBuy(item)}
+                        onEdit={onEdit ? () => onEdit(item) : undefined}
                     />
                 ))}
             </div>

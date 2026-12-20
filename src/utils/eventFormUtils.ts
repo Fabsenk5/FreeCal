@@ -1,5 +1,8 @@
+import type { EventWithAttendees } from '@/lib/api';
+
 /**
- * Pure date/time helper utilities used by the event creation/edit form.
+ * Pure date/time & conflict-detection helper utilities used by the event
+ * creation/edit form.
  */
 
 /** Convert 12-hour time string (e.g. "2:30 PM") to 24-hour "HH:MM". */
@@ -54,4 +57,84 @@ export function addHours(timeStr: string, hours: number): string {
   const [h, m] = timeStr.split(':').map(Number);
   const newHour = (h + hours) % 24;
   return `${String(newHour).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export interface EventConflict {
+  event: EventWithAttendees;
+  conflictingUserIds: string[];
+}
+
+export interface FindConflictsInput {
+  events: EventWithAttendees[];
+  start: Date;
+  end: Date;
+  currentUserId: string;
+  selectedAttendeeIds: string[];
+  excludeEventId?: string | null;
+}
+
+/**
+ * Compute overlapping events that block the current user or any selected
+ * attendee.
+ *
+ * Domain rule: only the event owner and non-declined attendees block time.
+ * Viewers and declined attendees NEVER cause a conflict.
+ */
+export function findConflictingEvents({
+  events,
+  start,
+  end,
+  currentUserId,
+  selectedAttendeeIds,
+  excludeEventId,
+}: FindConflictsInput): EventConflict[] {
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    return [];
+  }
+
+  const relevantIds = new Set<string>([currentUserId, ...selectedAttendeeIds]);
+  const results: EventConflict[] = [];
+
+  for (const event of events) {
+    if (excludeEventId && (event.id === excludeEventId || event._originalEventId === excludeEventId)) {
+      continue;
+    }
+
+    const eStart = new Date(event.start_time);
+    const eEnd = new Date(event.end_time);
+    if (Number.isNaN(eStart.getTime()) || Number.isNaN(eEnd.getTime())) continue;
+
+    // Strict overlap check (back-to-back events do not conflict).
+    if (!(start < eEnd && end > eStart)) continue;
+
+    const busyIds = new Set<string>([event.user_id]);
+    const details = event.attendees_details;
+
+    if (details && details.length > 0) {
+      for (const detail of details) {
+        const attendeeId = detail.userId ?? detail.user_id;
+        if (!attendeeId) continue;
+        if (detail.status !== 'declined') {
+          busyIds.add(attendeeId);
+        }
+      }
+    } else if (Array.isArray(event.attendees)) {
+      for (const attendeeId of event.attendees) {
+        busyIds.add(attendeeId);
+      }
+    }
+
+    const conflictingUserIds: string[] = [];
+    for (const uid of busyIds) {
+      if (relevantIds.has(uid)) {
+        conflictingUserIds.push(uid);
+      }
+    }
+
+    if (conflictingUserIds.length > 0) {
+      results.push({ event, conflictingUserIds });
+    }
+  }
+
+  return results;
 }

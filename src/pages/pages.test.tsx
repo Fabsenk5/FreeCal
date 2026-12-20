@@ -12,8 +12,8 @@ vi.mock('@/contexts/AuthContext', async () => {
   const React = await import('react');
   return {
     useAuth: () => ({
-      user: null,
-      profile: null,
+      user: null as null,
+      profile: null as null,
       loading: false,
       signUp: vi.fn(),
       signIn: vi.fn(),

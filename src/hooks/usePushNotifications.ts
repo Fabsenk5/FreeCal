@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
 
@@ -21,19 +21,7 @@ export const usePushNotifications = () => {
     const { user } = useAuth();
     const [permission, setPermission] = useState<NotificationPermission>('default');
 
-    useEffect(() => {
-        const initPush = async () => {
-            if ('Notification' in window) {
-                setPermission(Notification.permission);
-                if (Notification.permission === 'granted') {
-                    await subscribeToPush(true);
-                }
-            }
-        };
-        initPush();
-    }, [user]);
-
-    const subscribeToPush = async (silent = false) => {
+    const subscribeToPush = useCallback(async (silent = false) => {
         if (!user) return false;
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
             console.error('Push not supported');
@@ -75,7 +63,19 @@ export const usePushNotifications = () => {
             console.error('Error subscribing to push notifications:', error);
             return false;
         }
-    };
+    }, [user]);
+
+    useEffect(() => {
+        const initPush = async () => {
+            if ('Notification' in window) {
+                setPermission(Notification.permission);
+                if (Notification.permission === 'granted') {
+                    await subscribeToPush(true);
+                }
+            }
+        };
+        initPush();
+    }, [subscribeToPush]);
 
     return { subscribeToPush, permission };
 };

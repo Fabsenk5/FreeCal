@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { useEffect, lazy, Suspense, useState } from "react";
 import { RouterProvider } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import "./index.css";
 import { router } from "./routes";
 import { createQueryClient } from "./lib/queryClient";
+import { attachQueryPersistence, hydrateQueryCache } from "./lib/queryPersistence";
 import { AuthProvider } from "./contexts/AuthContext";
 import { ValentineProvider, useValentineMode } from "./contexts/ValentineContext";
 import { BirthdayProvider, useBirthdayMode } from "./contexts/BirthdayContext";
@@ -44,7 +45,15 @@ const App = () => {
   // Single QueryClient for the whole app lifetime. Lives outside the
   // AuthProvider so the data cache survives auth-context internals; hooks
   // consume both contexts further down the tree.
-  const [queryClient] = useState(() => createQueryClient());
+  const [queryClient] = useState(() => {
+    const client = createQueryClient();
+    hydrateQueryCache(client);
+    return client;
+  });
+
+  useEffect(() => {
+    return attachQueryPersistence(queryClient);
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>

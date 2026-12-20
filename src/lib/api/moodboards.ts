@@ -442,7 +442,7 @@ export async function fetchMoodBoard(boardId: string, userId: string): Promise<M
             uploader_name: uploader?.display_name || 'Unknown',
             uploader_color: uploader?.calendar_color ?? null,
             image_path: item.image_path,
-            image_url: null,
+            image_url: null as string | null,
             preview_url: signedUrls.get(item.preview_path) || null,
             up_votes: voteAgg.up,
             down_votes: voteAgg.down,
@@ -573,17 +573,24 @@ export async function uploadMoodBoardItem(
     const imagePath = `${boardId}/${userId}/${itemId}.webp`;
     const previewPath = `${boardId}/${userId}/${itemId}-thumb.webp`;
 
-    const { error: fullError } = await supabase.storage
-        .from(MOOD_BOARD_IMAGE_BUCKET)
-        .upload(imagePath, full, { contentType: full.type || 'image/webp', upsert: false });
-    if (fullError) throw new Error(`Upload failed: ${fullError.message}`);
+    // Upload full and preview WebP objects in parallel; clean up whichever
+    // succeeded if the sibling upload fails.
+    const [fullRes, previewRes] = await Promise.all([
+        supabase.storage
+            .from(MOOD_BOARD_IMAGE_BUCKET)
+            .upload(imagePath, full, { contentType: full.type || 'image/webp', upsert: false }),
+        supabase.storage
+            .from(MOOD_BOARD_IMAGE_BUCKET)
+            .upload(previewPath, preview, { contentType: preview.type || 'image/webp', upsert: false }),
+    ]);
 
-    const { error: previewError } = await supabase.storage
-        .from(MOOD_BOARD_IMAGE_BUCKET)
-        .upload(previewPath, preview, { contentType: preview.type || 'image/webp', upsert: false });
-    if (previewError) {
-        await removeMoodBoardFiles([imagePath]);
-        throw new Error(`Upload failed: ${previewError.message}`);
+    if (fullRes.error || previewRes.error) {
+        const cleanupPaths: string[] = [];
+        if (!fullRes.error) cleanupPaths.push(imagePath);
+        if (!previewRes.error) cleanupPaths.push(previewPath);
+        if (cleanupPaths.length > 0) await removeMoodBoardFiles(cleanupPaths);
+        const msg = fullRes.error?.message || previewRes.error?.message || 'Unknown upload error';
+        throw new Error(`Upload failed: ${msg}`);
     }
 
     const { data, error } = await supabase

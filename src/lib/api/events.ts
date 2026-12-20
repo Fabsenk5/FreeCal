@@ -122,7 +122,7 @@ export async function fetchEvents(userId: string, opts?: FetchEventsOptions): Pr
     const uniqueUserIds = [...userIdsSet];
     const profilesResult = uniqueUserIds.length > 0
         ? await supabase.from('profiles').select('id, display_name, calendar_color').in('id', uniqueUserIds)
-        : { data: [] };
+        : { data: [] as { id: string; display_name: string; calendar_color: string }[] };
 
     const profilesMap = new Map((profilesResult.data || []).map(p => [p.id, p]));
 

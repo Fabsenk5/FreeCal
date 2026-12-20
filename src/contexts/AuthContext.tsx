@@ -14,6 +14,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Profile, User } from '@/lib/api';
+import { clearPersistedQueryCache } from '@/lib/queryPersistence';
+import { clearOfflineQueue } from '@/lib/offlineQueue';
 import { toast } from 'sonner';
 import { WelcomeDialog } from '@/components/WelcomeDialog';
 import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
@@ -51,7 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Fetch profile from profiles table
-  const fetchProfile = async (userId: string, email: string): Promise<Profile | null> => {
+  const fetchProfile = useCallback(async (userId: string): Promise<Profile | null> => {
     try {
       // Add a 5 second timeout to prevent infinite hanging
       const fetchPromise = supabase
@@ -75,10 +77,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error('Exception fetching profile:', err);
       return null;
     }
-  };
+  }, []);
 
   // Convert session to our User/Profile types
-  const setFromSession = async (session: Session | null, event: AuthChangeEvent) => {
+  const setFromSession = useCallback(async (session: Session | null, event: AuthChangeEvent) => {
     if (!session?.user) {
       setUser(null);
       setProfile(null);
@@ -100,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const supaUser = session.user;
-      const profileData = await fetchProfile(supaUser.id, supaUser.email || '');
+      const profileData = await fetchProfile(supaUser.id);
 
       if (profileData) {
         const userData: User = {
@@ -130,7 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       finishInitialLoad();
     }
-  };
+  }, [fetchProfile, finishInitialLoad]);
 
   useEffect(() => {
     let mounted = true;
@@ -154,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [finishInitialLoad]);
+  }, [setFromSession, finishInitialLoad]);
 
   const signUp = useCallback(async (email: string, password: string, displayName: string) => {
     const { data, error } = await supabase.auth.signUp({
@@ -203,10 +205,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setUser(null);
     setProfile(null);
-    // Clear any legacy localStorage items
+    // Clear any legacy localStorage items + persisted query cache & offline queue
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
     localStorage.removeItem('auth_profile');
+    clearPersistedQueryCache();
+    clearOfflineQueue();
     // Clear service worker caches so cached API responses stay unreadable
     // after logout on shared devices (fire-and-forget).
     try {
@@ -269,7 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (!user) return;
 
-    const profileData = await fetchProfile(user.id, user.email);
+    const profileData = await fetchProfile(user.id);
     if (profileData) {
       setProfile(profileData);
       setUser({
@@ -280,7 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         calendar_color: profileData.calendar_color,
       });
     }
-  }, [user]);
+  }, [user, fetchProfile]);
 
   const value = useMemo(
     () => ({

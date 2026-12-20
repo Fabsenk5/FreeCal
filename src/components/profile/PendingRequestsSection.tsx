@@ -3,7 +3,7 @@ import { useRelationships } from '@/hooks/useRelationships';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Check, X, Loader2, Clock, Send } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { fetchRelationships as fetchRelationshipsApi, deleteRelationship } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -30,7 +30,7 @@ export function PendingRequestsSection() {
   const [processing, setProcessing] = useState<string | null>(null);
 
   // Fetch sent requests (where current user is the sender)
-  const fetchSentRequests = async () => {
+  const fetchSentRequests = useCallback(async () => {
     if (!user) return;
 
     try {
@@ -52,12 +52,12 @@ export function PendingRequestsSection() {
     } finally {
       setSentLoading(false);
     }
-  };
+  }, [user]);
 
   // Fetch sent requests on mount
   useEffect(() => {
     fetchSentRequests();
-  }, [user]);
+  }, [fetchSentRequests]);
 
   const handleAccept = async (requestId: string) => {
     setProcessing(requestId);

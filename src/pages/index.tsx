@@ -27,11 +27,16 @@ const VALID_TABS: ActiveTab[] = ['calendar', 'create', 'worldmap', 'shopping', '
 
 function Index() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('calendar');
+  const [hasVisitedShopping, setHasVisitedShopping] = useState(false);
   const [eventToEdit, setEventToEdit] = useState<EventWithAttendees | null>(null);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<Date | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const deepLinkHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (activeTab === 'shopping') setHasVisitedShopping(true);
+  }, [activeTab]);
 
   const handleEditEvent = (event: EventWithAttendees) => {
     console.log('Index: Setting event to edit:', event);
@@ -147,7 +152,7 @@ function Index() {
       case 'worldmap':
         return <WorldMap />;
       case 'shopping':
-        return <Shopping />;
+        return null;
       case 'features':
         return <Features />;
       case 'profile':
@@ -168,7 +173,15 @@ function Index() {
           initialDate={selectedCalendarDate}
         />
       </div>
-      {activeTab !== 'calendar' && (
+      {/* Keep Shopping mounted after first visit so Realtime stays connected across tab switches. */}
+      {hasVisitedShopping && (
+        <div className={activeTab === 'shopping' ? undefined : 'hidden'}>
+          <Suspense fallback={<TabFallback />}>
+            <Shopping />
+          </Suspense>
+        </div>
+      )}
+      {activeTab !== 'calendar' && activeTab !== 'shopping' && (
         <Suspense fallback={<TabFallback />}>
           {renderSecondaryTab()}
         </Suspense>

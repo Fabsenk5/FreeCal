@@ -1,8 +1,9 @@
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useMemo, useRef } from 'react';
 import { CalendarEvent } from '@/data/mockData';
 import { getCalendarDays, getWeekDays, isSameDay, isToday } from '@/utils/dateUtils';
 import { getISOWeek } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { indexEventsByDay, toLocalDayKey } from './monthViewUtils';
 
 interface MonthViewProps {
   year: number;
@@ -11,54 +12,13 @@ interface MonthViewProps {
   selectedDate: Date | null;
   onDateSelect: (date: Date) => void;
   onQuickCreate?: (date: Date) => void;
+  onSwipePrevMonth?: () => void;
+  onSwipeNextMonth?: () => void;
 }
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
-
-/** Format a local Date as a YYYY-MM-DD lookup key. */
-export function toLocalDayKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-/**
- * Index events into a Map keyed by local YYYY-MM-DD once per month/events
- * change instead of filtering all events inside every calendar cell.
- */
-export function indexEventsByDay(
-  events: CalendarEvent[],
-  rangeStart: Date,
-  rangeEnd: Date,
-): Map<string, CalendarEvent[]> {
-  const map = new Map<string, CalendarEvent[]>();
-  const minDay = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate());
-  const maxDay = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), rangeEnd.getDate());
-
-  for (const event of events) {
-    const startRaw = new Date(event.startDate);
-    const endRaw = new Date(event.endDate);
-    const startDay = new Date(startRaw.getFullYear(), startRaw.getMonth(), startRaw.getDate());
-    const endDay = new Date(endRaw.getFullYear(), endRaw.getMonth(), endRaw.getDate());
-
-    const cursor = startDay < minDay ? new Date(minDay) : startDay;
-    const stop = endDay > maxDay ? maxDay : endDay;
-
-    while (cursor <= stop) {
-      const key = toLocalDayKey(cursor);
-      const bucket = map.get(key);
-      if (bucket) {
-        bucket.push(event);
-      } else {
-        map.set(key, [event]);
-      }
-      cursor.setDate(cursor.getDate() + 1);
-    }
-  }
-
-  return map;
-}
+const SWIPE_MIN_DISTANCE = 50;
+const SWIPE_AXIS_RATIO = 1.5;
 
 function getEventColor(event: CalendarEvent): string {
   const hasRelationshipAttendees = event.attendeeIds.some(attendeeId => attendeeId !== event.userId);
@@ -72,7 +32,10 @@ export const MonthView = memo(function MonthView({
   selectedDate,
   onDateSelect,
   onQuickCreate,
+  onSwipePrevMonth,
+  onSwipeNextMonth,
 }: MonthViewProps) {
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const days = useMemo(() => getCalendarDays(year, month), [year, month]);
   const weekDays = useMemo(() => getWeekDays(), []);
 
@@ -90,8 +53,33 @@ export const MonthView = memo(function MonthView({
     [events, year, month]
   );
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onSwipePrevMonth && !onSwipeNextMonth) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= SWIPE_MIN_DISTANCE && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO) {
+      if (dx < 0) onSwipeNextMonth?.();
+      else onSwipePrevMonth?.();
+    }
+  };
+
   return (
-    <div className="bg-card rounded-xl p-4 shadow-sm">
+    <div
+      className="bg-card rounded-xl p-4 shadow-sm"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       {/* Week day headers (corner cell sits above the KW column) */}
       <div className="grid grid-cols-[1.25rem_repeat(7,minmax(0,1fr))] gap-1 mb-3">
         <div className="text-center text-[10px] font-medium text-muted-foreground py-2 select-none">

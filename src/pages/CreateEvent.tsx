@@ -8,20 +8,23 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useRelationships } from '@/hooks/useRelationships';
 import { useEvents } from '@/hooks/useEvents';
-import { Calendar, Upload, Loader2, AlertTriangle } from 'lucide-react';
+import { Calendar, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { createEvent, updateEvent, EventWithAttendees } from '@/lib/api';
-import { parseMultipleICS, ParsedEvent } from '@/utils/icsParser';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { ImportMethodDialog } from '@/components/calendar/ImportMethodDialog';
-import { ScreenshotImportDialog } from '@/components/calendar/ScreenshotImportDialog';
-import { NativeCalendarImport } from '@/components/calendar/NativeCalendarImport';
-import { isNativeApp } from '@/lib/nativeBridge';
+import { ParsedEvent } from '@/utils/icsParser';
 import type { OCREventData } from '@/utils/calendarOCR';
-import { addHours, convertTo24Hour, formatDateForInput, suggestStartTime } from '@/utils/eventFormUtils';
+import {
+  addHours,
+  convertTo24Hour,
+  findConflictingEvents,
+  formatDateForInput,
+  suggestStartTime,
+  type EventConflict,
+} from '@/utils/eventFormUtils';
 import { RecurrenceSection } from '@/components/calendar/event-form/RecurrenceSection';
 import { ParticipantsSection } from '@/components/calendar/event-form/ParticipantsSection';
+import { ImportSection } from '@/components/calendar/event-form/ImportSection';
 
 interface CreateEventProps {
   eventToEdit?: EventWithAttendees | null;
@@ -64,18 +67,11 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
   const [eventUrl, setEventUrl] = useState<string>('');
   const [isTentative, setIsTentative] = useState(false);
   const [alerts, setAlerts] = useState<string[]>([]);
-  const icsFileInputRef = useRef<HTMLInputElement>(null);
-  const [showImportDialog, setShowImportDialog] = useState(false);
-  const [showScreenshotDialog, setShowScreenshotDialog] = useState(false);
-  const [showNativeImportDialog, setShowNativeImportDialog] = useState(false);
   const [sharingStatus, setSharingStatus] = useState<Record<string, 'attendee' | 'viewer' | 'none'>>({});
   const [attendeeStatuses, setAttendeeStatuses] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [conflictingEvents, setConflictingEvents] = useState<EventWithAttendees[]>([]);
+  const [conflictingEvents, setConflictingEvents] = useState<EventConflict[]>([]);
   const [importedTimezone, setImportedTimezone] = useState<string | null>(null);
-  // Multi-event ICS files: parsed events awaiting a user pick in the dialog.
-  const [pendingImports, setPendingImports] = useState<ParsedEvent[] | null>(null);
-  const [selectedImportIndex, setSelectedImportIndex] = useState(0);
   // Set when prefill data (Free Time Finder slot) was applied, so the
   // initialDate/today auto-prefill does not overwrite it on mount
   const prefillAppliedRef = useRef(false);
@@ -279,17 +275,16 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     return () => clearTimeout(timer);
   }, [title, notes, startDate, endDate, startTime, endTime, isAllDay, location, travelTime, eventUrl, recurrenceType, recurrenceDays, recurrenceInterval, attendees, viewers, eventToEdit]);
 
-  // Conflict Detection
+  // Conflict Detection (owner + non-declined attendees only; viewers never block time).
   useEffect(() => {
     if (!startDate || (!isAllDay && !startTime) || !user) {
       setConflictingEvents([]);
       return;
     }
 
-    let start: Date;
-    let end: Date;
-
     try {
+      let start: Date;
+      let end: Date;
       if (isAllDay) {
         start = new Date(`${startDate}T00:00:00`);
         end = new Date(`${endDate || startDate}T23:59:59`);
@@ -299,48 +294,17 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
         end = new Date(`${endDate || startDate}T${endTime}`);
       }
 
-      // Overlap check: (StartA < EndB) && (EndA > StartB)
-      const conflicts = events.filter(e => {
-        if (e.id === editingEventId) return false; // Ignore self
-
-        const eStart = new Date(e.start_time);
-        const eEnd = new Date(e.end_time);
-
-        // 1. Time Overlap Check
-        const isTimeOverlapping = start < eEnd && end > eStart;
-        if (!isTimeOverlapping) return false;
-
-        // 2. Participant Check (Who is busy?)
-        // The owner is always considered busy
-        const busyUserIds = new Set<string>([e.user_id]);
-
-        // Add all attendees (regardless of status: accepted, tentative, declined, pending)
-        if (e.attendees && Array.isArray(e.attendees)) {
-          e.attendees.forEach(id => busyUserIds.add(id));
-        }
-
-        // Add all viewers ("visible is also enough")
-        if (e.viewers && Array.isArray(e.viewers)) {
-          e.viewers.forEach(id => busyUserIds.add(id));
-        }
-
-        // 3. Relevance Check (Do we care?)
-        // We care if:
-        // - I am busy (user.id is in busyUserIds)
-        // - One of my SELECTED attendees is busy (attendees[i] is in busyUserIds)
-
-        // My ID
-        if (busyUserIds.has(user.id)) return true;
-
-        // Selected Attendees IDs
-        if (attendees.some(selectedId => busyUserIds.has(selectedId))) return true;
-
-        return false;
+      const conflicts = findConflictingEvents({
+        events,
+        start,
+        end,
+        currentUserId: user.id,
+        selectedAttendeeIds: attendees,
+        excludeEventId: editingEventId,
       });
 
       setConflictingEvents(conflicts);
-    } catch (e) {
-      // Invalid dates
+    } catch {
       setConflictingEvents([]);
     }
   }, [startDate, startTime, endDate, endTime, isAllDay, events, editingEventId, attendees, user]);
@@ -457,48 +421,6 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     });
   };
 
-  const handleImportCalendar = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.currentTarget.files?.[0];
-    if (!file) return;
-
-    try {
-      const content = await file.text();
-      const parsedEvents = parseMultipleICS(content);
-
-      if (parsedEvents.length === 0) {
-        toast.error('Could not parse calendar file', {
-          description: 'Please make sure the file is a valid ICS file.',
-        });
-        return;
-      }
-
-      // Single event — pre-fill immediately. Multi-event files (typical iOS
-      // calendar exports) open a picker so the user selects which event to
-      // import; the form holds one event at a time.
-      if (parsedEvents.length === 1) {
-        applyParsedEvent(parsedEvents[0]);
-      } else {
-        setPendingImports(parsedEvents);
-        setSelectedImportIndex(0);
-      }
-    } catch (error) {
-      console.error('Error importing calendar:', error);
-      toast.error('Error importing calendar', {
-        description: error instanceof Error ? error.message : 'Unknown error',
-      });
-    }
-
-    // Reset file input
-    e.currentTarget.value = '';
-  };
-
-  const handlePickImport = () => {
-    if (!pendingImports || !pendingImports[selectedImportIndex]) return;
-    const parsed = pendingImports[selectedImportIndex];
-    setPendingImports(null);
-    applyParsedEvent(parsed);
-  };
-
   const handleOCRSuccess = (data: OCREventData) => {
     // Pre-fill form with OCR data
     setTitle(data.title);
@@ -516,18 +438,6 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
     toast.success('Event imported from screenshot!', {
       description: `Imported: ${data.title}`,
     });
-  };
-
-  const handleSelectOCR = () => {
-    setShowScreenshotDialog(true);
-  };
-
-  const handleSelectICS = () => {
-    icsFileInputRef.current?.click();
-  };
-
-  const handleSelectNative = () => {
-    setShowNativeImportDialog(true);
   };
 
   // NEW: Apply quick template presets
@@ -823,95 +733,12 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
         }
         rightAction={
           !editingEventId ? (
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowImportDialog(true)}
-                className="flex items-center gap-1"
-              >
-                <Upload className="w-4 h-4" />
-                <span className="text-xs">Import</span>
-              </Button>
-              {/* Hidden ICs file input */}
-              <input
-                ref={icsFileInputRef}
-                type="file"
-                accept=".ics,.ical,.ifb,.icalendar"
-                onChange={handleImportCalendar}
-                className="hidden"
-              />
-            </div>
+            <ImportSection
+              onImportParsedEvent={applyParsedEvent}
+              onImportOCR={handleOCRSuccess}
+            />
           ) : undefined
         }
-      />
-
-      <ImportMethodDialog
-        open={showImportDialog}
-        onOpenChange={setShowImportDialog}
-        onSelectOCR={handleSelectOCR}
-        onSelectICS={handleSelectICS}
-        showNative={isNativeApp()}
-        onSelectNative={handleSelectNative}
-      />
-
-      <NativeCalendarImport
-        open={showNativeImportDialog}
-        onOpenChange={setShowNativeImportDialog}
-        onImport={applyParsedEvent}
-      />
-
-      {/* Multi-event ICS picker (e.g. full iOS calendar export) */}
-      <Dialog open={!!pendingImports} onOpenChange={(open) => !open && setPendingImports(null)}>
-        <DialogContent className="max-w-[90%] rounded-xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Select Event to Import</DialogTitle>
-            <DialogDescription>
-              This calendar file contains {pendingImports?.length} events. Choose the one you want to import — its
-              details will be pre-filled into the form below.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            {pendingImports?.map((evt, index) => (
-              <label
-                key={`${evt.title}-${index}`}
-                className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 cursor-pointer text-sm ${
-                  index === selectedImportIndex ? 'border-primary bg-primary/5' : 'border-border'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="ics-event-pick"
-                  className="mt-0.5 accent-primary"
-                  checked={index === selectedImportIndex}
-                  onChange={() => setSelectedImportIndex(index)}
-                />
-                <span className="min-w-0">
-                  <span className="block font-medium truncate">{evt.title || '(Untitled event)'}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {evt.startDate}
-                    {evt.startTime ? ` · ${evt.startTime}` : ' · All day'}
-                    {evt.isTentative ? ' · Tentative' : ''}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-          <div className="flex gap-2 pt-2">
-            <Button className="flex-1" onClick={handlePickImport}>
-              Import Selected
-            </Button>
-            <Button variant="outline" onClick={() => setPendingImports(null)}>
-              Cancel
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <ScreenshotImportDialog
-        open={showScreenshotDialog}
-        onOpenChange={setShowScreenshotDialog}
-        onImportSuccess={handleOCRSuccess}
       />
 
       <div className="flex-1 overflow-y-auto pb-20 px-4">
@@ -928,11 +755,20 @@ export function CreateEvent({ eventToEdit, onEventSaved, initialDate }: CreateEv
                 <span>Conflict detected with {conflictingEvents.length} existing event{conflictingEvents.length > 1 ? 's' : ''}</span>
               </div>
               <ul className="list-disc list-inside text-xs pl-5 opacity-90">
-                {conflictingEvents.slice(0, 3).map(e => (
-                  <li key={e.id}>
-                    {e.title} ({new Date(e.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(e.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
-                  </li>
-                ))}
+                {conflictingEvents.slice(0, 3).map(({ event: e, conflictingUserIds }) => {
+                  const who = conflictingUserIds
+                    .map(uid =>
+                      uid === user?.id
+                        ? 'Du'
+                        : relationships.find(r => r.profile.id === uid)?.profile.display_name.split(' ')[0] || 'Teilnehmer'
+                    )
+                    .join(', ');
+                  return (
+                    <li key={e.id}>
+                      {e.title} ({new Date(e.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(e.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}) · {who}
+                    </li>
+                  );
+                })}
                 {conflictingEvents.length > 3 && <li>+ {conflictingEvents.length - 3} more</li>}
               </ul>
             </div>

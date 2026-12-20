@@ -1,6 +1,7 @@
 /**
  * useShopping hooks — shopping lists, list items, shared pantry,
- * optimistic mutations and Supabase Realtime sync with automatic fallback.
+ * optimistic mutations, undo-buy, offline queue sync and Supabase Realtime
+ * sync with automatic fallback.
  *
  * Query keys: ['shopping-lists', userId], ['shopping-items', listId],
  * ['pantry', ...ownerIds].
@@ -12,6 +13,7 @@ import {
     AddShoppingItemInput,
     buyShoppingItem,
     consumePantryItem,
+    deleteShoppingItem,
     fetchShoppingItems,
     fetchShoppingLists,
     fetchShoppingContacts,
@@ -22,7 +24,15 @@ import {
     ShoppingItem,
     ShoppingListSummary,
     updatePantryItem,
+    updateShoppingItem,
 } from '@/lib/api';
+import {
+    enqueueOfflineMutation,
+    flushOfflineQueue,
+    getOfflineQueue,
+    isNetworkOrOfflineError,
+    subscribeOfflineQueue,
+} from '@/lib/offlineQueue';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -33,6 +43,12 @@ export type ShoppingSyncStatus = 'connecting' | 'live' | 'fallback';
 const REALTIME_CONNECT_TIMEOUT_MS = 8_000;
 const FALLBACK_POLL_INTERVAL_MS = 15_000;
 const INVALIDATE_DEBOUNCE_MS = 150;
+
+type MutationOutcome = { queued: boolean };
+
+function isBrowserOnline(): boolean {
+    return typeof navigator === 'undefined' || navigator.onLine;
+}
 
 export function useShoppingLists() {
     const { user } = useAuth();
@@ -47,7 +63,9 @@ export function useShoppingLists() {
                 return await fetchShoppingLists(userId);
             } catch (err) {
                 console.error('Error fetching shopping lists:', err);
-                toast.error(`Sync Error: ${err instanceof Error ? err.message : 'Unknown error'}`);
+                if (isBrowserOnline()) {
+                    toast.error(`Sync Error: ${err instanceof Error ? err.message : 'Unknown error'}`);
+                }
                 throw err;
             }
         },
@@ -105,7 +123,9 @@ export function usePantry(ownerIds: string[]) {
                 return await fetchVisiblePantries(key);
             } catch (err) {
                 console.error('Error fetching pantry:', err);
-                toast.error(`Sync Error: ${err instanceof Error ? err.message : 'Unknown error'}`);
+                if (isBrowserOnline()) {
+                    toast.error(`Sync Error: ${err instanceof Error ? err.message : 'Unknown error'}`);
+                }
                 throw err;
             }
         },
@@ -133,6 +153,60 @@ export function useShoppingContacts(enabled = true) {
     });
 
     return { contacts: query.data ?? [], loading: query.isLoading };
+}
+
+/**
+ * Tracks browser connectivity + offline queue count and automatically flushes
+ * pending shopping/pantry mutations when coming back online.
+ */
+export function useOfflineSync(): { isOnline: boolean; pendingCount: number } {
+    const queryClient = useQueryClient();
+    const [isOnline, setIsOnline] = useState<boolean>(() => isBrowserOnline());
+    const [pendingCount, setPendingCount] = useState<number>(() => getOfflineQueue().length);
+
+    useEffect(() => {
+        const unsubscribe = subscribeOfflineQueue(queue => {
+            setPendingCount(queue.length);
+        });
+
+        const runFlush = async () => {
+            if (!isBrowserOnline() || getOfflineQueue().length === 0) return;
+            const { synced } = await flushOfflineQueue();
+            if (synced > 0) {
+                toast.success(
+                    synced === 1
+                        ? '1 Offline-Änderung synchronisiert'
+                        : `${synced} Offline-Änderungen synchronisiert`,
+                );
+                void queryClient.invalidateQueries({ queryKey: ['shopping-items'] });
+                void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
+                void queryClient.invalidateQueries({ queryKey: ['pantry'] });
+            }
+        };
+
+        const handleOnline = () => {
+            setIsOnline(true);
+            void runFlush();
+        };
+
+        const handleOffline = () => {
+            setIsOnline(false);
+        };
+
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+
+        // Flush any leftover queued mutations from a prior offline session on mount.
+        void runFlush();
+
+        return () => {
+            unsubscribe();
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, [queryClient]);
+
+    return { isOnline, pendingCount };
 }
 
 /**
@@ -169,6 +243,7 @@ export function useShoppingRealtime(userId: string | undefined): { syncStatus: S
         };
 
         const invalidateAll = () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['shopping-items'] });
             void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
             void queryClient.invalidateQueries({ queryKey: ['pantry'] });
@@ -249,7 +324,7 @@ export function useShoppingRealtime(userId: string | undefined): { syncStatus: S
         if (!userId || syncStatus !== 'fallback') return;
 
         const interval = setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (document.visibilityState === 'visible' && isBrowserOnline()) {
                 void queryClient.invalidateQueries({ queryKey: ['shopping-items'] });
                 void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
                 void queryClient.invalidateQueries({ queryKey: ['pantry'] });
@@ -262,13 +337,88 @@ export function useShoppingRealtime(userId: string | undefined): { syncStatus: S
     return { syncStatus };
 }
 
-/** Optimistically mark a shopping item as bought (and increment pantry if tracked). */
+/** Optimistically mark a shopping item as bought (with undo toast + offline queue). */
 export function useBuyShoppingItem(list: ShoppingListSummary) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
 
-    return useMutation({
-        mutationFn: (item: ShoppingItem) => buyShoppingItem(item, list, user?.id),
+    const undoBuy = async (item: ShoppingItem) => {
+        try {
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({ type: 'shopping_reopen', payload: { itemId: item.id } });
+            } else {
+                await reopenShoppingItem(item.id);
+            }
+
+            if (list.track_to_pantry) {
+                const pantrySnapshots = queryClient.getQueriesData<PantryItem[]>({ queryKey: ['pantry'] });
+                let matchedPantry: PantryItem | undefined;
+                for (const [, rows] of pantrySnapshots) {
+                    const hit = rows?.find(
+                        p => p.owner_id === list.owner_id && p.catalog_key === item.catalog_key,
+                    );
+                    if (hit && !hit.id.startsWith('optimistic-')) {
+                        matchedPantry = hit;
+                        break;
+                    }
+                }
+                if (matchedPantry) {
+                    if (!isBrowserOnline()) {
+                        enqueueOfflineMutation({
+                            type: 'pantry_consume',
+                            payload: { item: matchedPantry, amount: Number(item.quantity) },
+                        });
+                    } else {
+                        await consumePantryItem(matchedPantry, Number(item.quantity));
+                    }
+                }
+            }
+
+            toast.success(`${item.name} wieder auf der Liste`);
+            if (isBrowserOnline()) {
+                void queryClient.invalidateQueries({ queryKey: ['shopping-items', list.id] });
+                void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
+                void queryClient.invalidateQueries({ queryKey: ['pantry'] });
+            }
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Rückgängig fehlgeschlagen');
+        }
+    };
+
+    return useMutation<MutationOutcome, Error, ShoppingItem, {
+        prevItems: ShoppingItem[] | undefined;
+        prevLists: Array<[readonly unknown[], ShoppingListSummary[] | undefined]>;
+        prevPantries: Array<[readonly unknown[], PantryItem[] | undefined]>;
+    }>({
+        mutationFn: async (item: ShoppingItem): Promise<MutationOutcome> => {
+            const listSnapshot = {
+                id: list.id,
+                name: list.name,
+                owner_id: list.owner_id,
+                track_to_pantry: list.track_to_pantry,
+                members: list.members,
+            };
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({
+                    type: 'shopping_buy',
+                    payload: { item, list: listSnapshot, actorId: user?.id },
+                });
+                return { queued: true };
+            }
+            try {
+                await buyShoppingItem(item, list, user?.id);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({
+                        type: 'shopping_buy',
+                        payload: { item, list: listSnapshot, actorId: user?.id },
+                    });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
         onMutate: async (item) => {
             await Promise.all([
                 queryClient.cancelQueries({ queryKey: ['shopping-items', list.id] }),
@@ -327,9 +477,18 @@ export function useBuyShoppingItem(list: ShoppingListSummary) {
 
             return { prevItems, prevLists, prevPantries };
         },
-        onSuccess: (_data, item) => {
+        onSuccess: (outcome, item) => {
+            if (outcome.queued) {
+                toast.info(`${item.name} offline abgehakt – wird synchronisiert`, {
+                    action: { label: 'Rückgängig', onClick: () => void undoBuy(item) },
+                });
+                return;
+            }
             toast.success(
                 list.track_to_pantry ? `${item.name} → Vorrat Zuhause` : `${item.name} abgehakt`,
+                {
+                    action: { label: 'Rückgängig', onClick: () => void undoBuy(item) },
+                },
             );
         },
         onError: (err, _item, ctx) => {
@@ -339,6 +498,7 @@ export function useBuyShoppingItem(list: ShoppingListSummary) {
             toast.error(err instanceof Error ? err.message : 'Abhaken fehlgeschlagen');
         },
         onSettled: () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['shopping-items', list.id] });
             void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
             void queryClient.invalidateQueries({ queryKey: ['pantry'] });
@@ -346,12 +506,30 @@ export function useBuyShoppingItem(list: ShoppingListSummary) {
     });
 }
 
-/** Optimistically move a bought item back to open. */
+/** Optimistically move a bought item back to open (with offline queue support). */
 export function useReopenShoppingItem(listId: string) {
     const queryClient = useQueryClient();
 
-    return useMutation({
-        mutationFn: (item: ShoppingItem) => reopenShoppingItem(item.id),
+    return useMutation<MutationOutcome, Error, ShoppingItem, {
+        prevItems: ShoppingItem[] | undefined;
+        prevLists: Array<[readonly unknown[], ShoppingListSummary[] | undefined]>;
+    }>({
+        mutationFn: async (item: ShoppingItem): Promise<MutationOutcome> => {
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({ type: 'shopping_reopen', payload: { itemId: item.id } });
+                return { queued: true };
+            }
+            try {
+                await reopenShoppingItem(item.id);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({ type: 'shopping_reopen', payload: { itemId: item.id } });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
         onMutate: async (item) => {
             await Promise.all([
                 queryClient.cancelQueries({ queryKey: ['shopping-items', listId] }),
@@ -374,7 +552,11 @@ export function useReopenShoppingItem(listId: string) {
 
             return { prevItems, prevLists };
         },
-        onSuccess: (_data, item) => {
+        onSuccess: (outcome, item) => {
+            if (outcome.queued) {
+                toast.info('Offline gespeichert – wird synchronisiert');
+                return;
+            }
             toast.success(`${item.name} zurück auf der Liste`);
         },
         onError: (err, _item, ctx) => {
@@ -383,21 +565,44 @@ export function useReopenShoppingItem(listId: string) {
             toast.error(err instanceof Error ? err.message : 'Fehlgeschlagen');
         },
         onSettled: () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['shopping-items', listId] });
             void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
         },
     });
 }
 
-/** Optimistically add (or re-open) an item on a shopping list. */
+/** Optimistically add (or re-open) an item on a shopping list (with offline queue support). */
 export function useAddShoppingItem(listId: string) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
 
-    return useMutation({
-        mutationFn: (input: AddShoppingItemInput) => {
+    return useMutation<MutationOutcome, Error, AddShoppingItemInput, {
+        prevItems: ShoppingItem[] | undefined;
+        prevLists: Array<[readonly unknown[], ShoppingListSummary[] | undefined]>;
+    }>({
+        mutationFn: async (input: AddShoppingItemInput): Promise<MutationOutcome> => {
             if (!user) throw new Error('Not authenticated');
-            return addShoppingItem(listId, user.id, input);
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({
+                    type: 'shopping_add',
+                    payload: { listId, userId: user.id, input },
+                });
+                return { queued: true };
+            }
+            try {
+                await addShoppingItem(listId, user.id, input);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({
+                        type: 'shopping_add',
+                        payload: { listId, userId: user.id, input },
+                    });
+                    return { queued: true };
+                }
+                throw err;
+            }
         },
         onMutate: async (input) => {
             await Promise.all([
@@ -461,25 +666,166 @@ export function useAddShoppingItem(listId: string) {
 
             return { prevItems, prevLists };
         },
+        onSuccess: (outcome) => {
+            if (outcome.queued) {
+                toast.info('Offline gespeichert – wird synchronisiert');
+            }
+        },
         onError: (err, _input, ctx) => {
             if (ctx?.prevItems) queryClient.setQueryData(['shopping-items', listId], ctx.prevItems);
             ctx?.prevLists.forEach(([qk, data]) => queryClient.setQueryData(qk, data));
             toast.error(err instanceof Error ? err.message : 'Hinzufügen fehlgeschlagen');
         },
         onSettled: () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['shopping-items', listId] });
             void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
         },
     });
 }
 
-/** Optimistic pantry mutations: consume (1 or all) and increment (+1). */
+/** Optimistically update an existing open shopping item (name/quantity/unit/note/category). */
+export function useUpdateShoppingItem(listId: string) {
+    const queryClient = useQueryClient();
+
+    return useMutation<MutationOutcome, Error, {
+        itemId: string;
+        updates: { name?: string; quantity?: number; unit?: string; note?: string; category?: string };
+    }, { prevItems: ShoppingItem[] | undefined }>({
+        mutationFn: async ({ itemId, updates }): Promise<MutationOutcome> => {
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({ type: 'shopping_update', payload: { itemId, updates } });
+                return { queued: true };
+            }
+            try {
+                await updateShoppingItem(itemId, updates);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({ type: 'shopping_update', payload: { itemId, updates } });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
+        onMutate: async ({ itemId, updates }) => {
+            await queryClient.cancelQueries({ queryKey: ['shopping-items', listId] });
+            const prevItems = queryClient.getQueryData<ShoppingItem[]>(['shopping-items', listId]);
+            const nowIso = new Date().toISOString();
+
+            queryClient.setQueryData<ShoppingItem[]>(['shopping-items', listId], (old) =>
+                (old ?? []).map(row =>
+                    row.id === itemId ? { ...row, ...updates, updated_at: nowIso } : row,
+                ),
+            );
+            return { prevItems };
+        },
+        onSuccess: (outcome) => {
+            toast[outcome.queued ? 'info' : 'success'](
+                outcome.queued ? 'Offline gespeichert – wird synchronisiert' : 'Artikel aktualisiert',
+            );
+        },
+        onError: (err, _vars, ctx) => {
+            if (ctx?.prevItems) queryClient.setQueryData(['shopping-items', listId], ctx.prevItems);
+            toast.error(err instanceof Error ? err.message : 'Speichern fehlgeschlagen');
+        },
+        onSettled: () => {
+            if (!isBrowserOnline()) return;
+            void queryClient.invalidateQueries({ queryKey: ['shopping-items', listId] });
+        },
+    });
+}
+
+/** Optimistically delete a shopping item from a list. */
+export function useDeleteShoppingItem(listId: string) {
+    const queryClient = useQueryClient();
+
+    return useMutation<MutationOutcome, Error, ShoppingItem, {
+        prevItems: ShoppingItem[] | undefined;
+        prevLists: Array<[readonly unknown[], ShoppingListSummary[] | undefined]>;
+    }>({
+        mutationFn: async (item): Promise<MutationOutcome> => {
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({ type: 'shopping_delete', payload: { itemId: item.id } });
+                return { queued: true };
+            }
+            try {
+                await deleteShoppingItem(item.id);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({ type: 'shopping_delete', payload: { itemId: item.id } });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
+        onMutate: async (item) => {
+            await Promise.all([
+                queryClient.cancelQueries({ queryKey: ['shopping-items', listId] }),
+                queryClient.cancelQueries({ queryKey: ['shopping-lists'] }),
+            ]);
+
+            const prevItems = queryClient.getQueryData<ShoppingItem[]>(['shopping-items', listId]);
+            const prevLists = queryClient.getQueriesData<ShoppingListSummary[]>({ queryKey: ['shopping-lists'] });
+
+            queryClient.setQueryData<ShoppingItem[]>(['shopping-items', listId], (old) =>
+                (old ?? []).filter(row => row.id !== item.id),
+            );
+            if (item.status === 'open') {
+                queryClient.setQueriesData<ShoppingListSummary[]>({ queryKey: ['shopping-lists'] }, (old) =>
+                    old?.map(l =>
+                        l.id === listId
+                            ? { ...l, open_count: Math.max(0, l.open_count - 1), item_count: Math.max(0, l.item_count - 1) }
+                            : l,
+                    ),
+                );
+            }
+            return { prevItems, prevLists };
+        },
+        onSuccess: (outcome, item) => {
+            if (outcome.queued) {
+                toast.info('Offline gespeichert – wird synchronisiert');
+                return;
+            }
+            toast.success(`${item.name} gelöscht`);
+        },
+        onError: (err, _item, ctx) => {
+            if (ctx?.prevItems) queryClient.setQueryData(['shopping-items', listId], ctx.prevItems);
+            ctx?.prevLists.forEach(([qk, data]) => queryClient.setQueryData(qk, data));
+            toast.error(err instanceof Error ? err.message : 'Löschen fehlgeschlagen');
+        },
+        onSettled: () => {
+            if (!isBrowserOnline()) return;
+            void queryClient.invalidateQueries({ queryKey: ['shopping-items', listId] });
+            void queryClient.invalidateQueries({ queryKey: ['shopping-lists'] });
+        },
+    });
+}
+
+/** Optimistic pantry mutations: consume (1 or all) and increment (+1) with offline queue support. */
 export function usePantryMutations() {
     const queryClient = useQueryClient();
 
-    const consumeMutation = useMutation({
-        mutationFn: ({ item, amount }: { item: PantryItem; amount?: number }) =>
-            consumePantryItem(item, amount),
+    const consumeMutation = useMutation<MutationOutcome, Error, { item: PantryItem; amount?: number }, {
+        prevPantries: Array<[readonly unknown[], PantryItem[] | undefined]>;
+    }>({
+        mutationFn: async ({ item, amount }): Promise<MutationOutcome> => {
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({ type: 'pantry_consume', payload: { item, amount } });
+                return { queued: true };
+            }
+            try {
+                await consumePantryItem(item, amount);
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({ type: 'pantry_consume', payload: { item, amount } });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
         onMutate: async ({ item, amount }) => {
             await queryClient.cancelQueries({ queryKey: ['pantry'] });
             const prevPantries = queryClient.getQueriesData<PantryItem[]>({ queryKey: ['pantry'] });
@@ -496,7 +842,11 @@ export function usePantryMutations() {
 
             return { prevPantries };
         },
-        onSuccess: (_data, { item, amount }) => {
+        onSuccess: (outcome, { item, amount }) => {
+            if (outcome.queued) {
+                toast.info('Offline gespeichert – wird synchronisiert');
+                return;
+            }
             toast.success(amount === undefined ? `${item.name} aufgebraucht` : `Verbraucht: ${item.name}`);
         },
         onError: (err, _vars, ctx) => {
@@ -504,13 +854,37 @@ export function usePantryMutations() {
             toast.error(err instanceof Error ? err.message : 'Aktion fehlgeschlagen');
         },
         onSettled: () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['pantry'] });
         },
     });
 
-    const incrementMutation = useMutation({
-        mutationFn: (item: PantryItem) =>
-            updatePantryItem(item.id, { quantity: Number(item.quantity) + 1 }),
+    const incrementMutation = useMutation<MutationOutcome, Error, PantryItem, {
+        prevPantries: Array<[readonly unknown[], PantryItem[] | undefined]>;
+    }>({
+        mutationFn: async (item): Promise<MutationOutcome> => {
+            const nextQuantity = Number(item.quantity) + 1;
+            if (!isBrowserOnline()) {
+                enqueueOfflineMutation({
+                    type: 'pantry_increment',
+                    payload: { itemId: item.id, nextQuantity },
+                });
+                return { queued: true };
+            }
+            try {
+                await updatePantryItem(item.id, { quantity: nextQuantity });
+                return { queued: false };
+            } catch (err) {
+                if (isNetworkOrOfflineError(err)) {
+                    enqueueOfflineMutation({
+                        type: 'pantry_increment',
+                        payload: { itemId: item.id, nextQuantity },
+                    });
+                    return { queued: true };
+                }
+                throw err;
+            }
+        },
         onMutate: async (item) => {
             await queryClient.cancelQueries({ queryKey: ['pantry'] });
             const prevPantries = queryClient.getQueriesData<PantryItem[]>({ queryKey: ['pantry'] });
@@ -521,7 +895,11 @@ export function usePantryMutations() {
 
             return { prevPantries };
         },
-        onSuccess: (_data, item) => {
+        onSuccess: (outcome, item) => {
+            if (outcome.queued) {
+                toast.info('Offline gespeichert – wird synchronisiert');
+                return;
+            }
             toast.success(`${item.name} +1`);
         },
         onError: (err, _item, ctx) => {
@@ -529,6 +907,7 @@ export function usePantryMutations() {
             toast.error(err instanceof Error ? err.message : 'Aktion fehlgeschlagen');
         },
         onSettled: () => {
+            if (!isBrowserOnline()) return;
             void queryClient.invalidateQueries({ queryKey: ['pantry'] });
         },
     });
