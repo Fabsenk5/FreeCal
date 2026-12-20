@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 
 interface MobileHeaderProps {
   title: string;
+  titleSuffix?: React.ReactNode;
   showBack?: boolean;
   onBack?: () => void;
   leftAction?: React.ReactNode;
@@ -12,6 +13,7 @@ interface MobileHeaderProps {
 
 export function MobileHeader({
   title,
+  titleSuffix,
   showBack = false,
   onBack,
   leftAction,
@@ -41,8 +43,10 @@ export function MobileHeader({
           </button>
         )}
         {leftAction}
-        {!leftAction && <h1 className="text-lg font-semibold truncate">{title}</h1>}
-        {leftAction && <h1 className="text-lg font-semibold truncate ml-2">{title}</h1>}
+        <div className={cn('flex items-center gap-1.5 min-w-0', leftAction && 'ml-2')}>
+          <h1 className="text-lg font-semibold truncate">{title}</h1>
+          {titleSuffix}
+        </div>
       </div>
       {rightAction && <div className="flex-shrink-0">{rightAction}</div>}
     </header>

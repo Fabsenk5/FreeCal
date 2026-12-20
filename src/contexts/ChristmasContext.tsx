@@ -63,10 +63,16 @@ export function ChristmasProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [currentTime]);
 
-  // Toggle global CSS class so buttons show subtle snow caps in Christmas mode.
+  // Toggle global CSS class (button snow caps) and tab favicon for Christmas mode.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle('christmas-mode', isChristmasMode);
+
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/x-icon"]');
+    if (iconLink) {
+      iconLink.href = isChristmasMode ? '/favicon/favicon.ico' : '/favicon/favicon-default.ico';
+    }
+
     return () => {
       document.documentElement.classList.remove('christmas-mode');
     };

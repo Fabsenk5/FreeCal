@@ -23,6 +23,8 @@ import { ValentineCountdown } from '@/components/valentine/ValentineCountdown';
 import { BirthdayCountdown } from '@/components/birthday/BirthdayCountdown';
 import { useValentineEvent } from '@/hooks/useValentineEvent';
 import { useBirthdayEvent } from '@/hooks/useBirthdayEvent';
+import { useChristmas } from '@/contexts/ChristmasContext';
+import { ChristmasTreeIcon } from '@/components/christmas/ChristmasTreeIcon';
 import { expandRecurringEvents } from '@/utils/recurrence';
 import { eventToICS, downloadICSFile, buildRRULE } from '@/utils/icsGenerator';
 import {
@@ -167,6 +169,7 @@ export function CalendarView({
 
   const { relationships, loading: relLoading, refreshRelationships } = useRelationships();
   const { profile, user } = useAuth();
+  const { isChristmasMode } = useChristmas();
   const queryClient = useQueryClient();
 
   const { pullDistance, refreshing } = usePullToRefresh({
@@ -422,7 +425,10 @@ export function CalendarView({
   if (loading || relLoading) {
     return (
       <div className="flex flex-col h-[100dvh] bg-background">
-        <MobileHeader title="FreeCal" />
+        <MobileHeader
+          title="FreeCal"
+          titleSuffix={isChristmasMode ? <ChristmasTreeIcon /> : undefined}
+        />
         <div className="flex-1 overflow-y-auto px-4 pb-24 pt-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex gap-2">
@@ -461,6 +467,7 @@ export function CalendarView({
     <div className="flex flex-col h-[100dvh] bg-background">
       <MobileHeader
         title="FreeCal"
+        titleSuffix={isChristmasMode ? <ChristmasTreeIcon /> : undefined}
         rightAction={
           <div className="flex items-center gap-2.5">
             {syncStatus === 'live' && (
