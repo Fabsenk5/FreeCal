@@ -39,6 +39,21 @@ self.addEventListener('notificationclick', function(event) {
     }
 
     event.waitUntil(
-        clients.openWindow(url.href)
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(windowClients) {
+            for (var i = 0; i < windowClients.length; i++) {
+                var client = windowClients[i];
+                try {
+                    if (new URL(client.url).origin === self.location.origin) {
+                        if ('navigate' in client) {
+                            client.navigate(url.href);
+                        }
+                        return client.focus();
+                    }
+                } catch (e) {
+                    // ignore malformed client URL
+                }
+            }
+            return clients.openWindow(url.href);
+        })
     );
 });

@@ -35,7 +35,16 @@ performKeepAlive();
 
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 3000;
+
+// Security headers
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+});
 
 // CORS: restrict to the configured frontend origin (plus local dev).
 // If FRONTEND_URL is not set, CORS stays open (previous behavior) but we warn loudly.
@@ -64,20 +73,42 @@ if (!process.env.FRONTEND_URL) {
         allowedHeaders: ['Content-Type', 'Authorization'],
     }));
 }
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
-// Request Logger
-const SENSITIVE_BODY_FIELDS = ['password', 'newPassword', 'token', 'resetToken'];
-app.use((req, res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
-    if (req.body && Object.keys(req.body).length > 0) {
-        // Mask sensitive fields before logging
-        const body = { ...req.body };
-        for (const field of SENSITIVE_BODY_FIELDS) {
-            if (body[field]) body[field] = '***';
-        }
-        console.log('Body:', JSON.stringify(body));
+// Request Logger: method/path/status/duration only in production; mask sensitive
+// auth and Web Push subscription/payload fields in non-production logs.
+const SENSITIVE_BODY_FIELDS = [
+    'password',
+    'newPassword',
+    'token',
+    'resetToken',
+    'endpoint',
+    'keys',
+    'p256dh',
+    'auth',
+    'body',
+];
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+function redactObject(value: unknown): unknown {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(redactObject);
+    const copy: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        copy[k] = SENSITIVE_BODY_FIELDS.includes(k) ? '***' : redactObject(v);
     }
+    return copy;
+}
+
+app.use((req, res, next) => {
+    const start = Date.now();
+    if (!IS_PROD && req.body && Object.keys(req.body).length > 0) {
+        console.log('Body:', JSON.stringify(redactObject(req.body)));
+    }
+    res.on('finish', () => {
+        const durationMs = Date.now() - start;
+        console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} ${res.statusCode} ${durationMs}ms`);
+    });
     next();
 });
 

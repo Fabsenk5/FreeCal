@@ -8,7 +8,7 @@ const makeEvent = (overrides: Record<string, unknown>): EventWithAttendees =>
     attendees: [],
     viewers: [],
     ...overrides,
-  }) as EventWithAttendees;
+  }) as unknown as EventWithAttendees;
 
 describe('eventBlocksUser', () => {
   it('blocks the event owner', () => {

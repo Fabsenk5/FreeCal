@@ -16,7 +16,8 @@ export function useRelationships() {
     queryKey: ['relationships', userId],
     queryFn: async (): Promise<RelationshipWithProfile[]> => {
       try {
-        return await fetchRelationshipsApi(userId!, 'accepted');
+        const data = await fetchRelationshipsApi(userId!, 'accepted');
+        return data.filter((r): r is RelationshipWithProfile => r.profile !== null);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Unknown error';
         console.error('Error fetching relationships:', err);

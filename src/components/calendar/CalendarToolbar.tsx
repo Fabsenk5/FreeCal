@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
 import { getMonthName, formatDate } from '@/utils/dateUtils';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,8 @@ interface CalendarToolbarProps {
   onMonthChange: (month: number) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  showTodayButton?: boolean;
+  onGoToday?: () => void;
   people: CalendarPersonOption[];
   selectedPersonId: string | null;
   onSelectPerson: (personId: string | null) => void;
@@ -34,6 +36,9 @@ interface CalendarToolbarProps {
   onSearchQueryChange: (q: string) => void;
   searchHits: CalendarSearchHit[];
   onSelectSearchHit: (hit: CalendarSearchHit) => void;
+  onSearchAllMonths?: () => void;
+  globalSearchLoading?: boolean;
+  isGlobalSearchActive?: boolean;
 }
 
 const YEAR_OPTIONS = [2025, 2026, 2027, 2028];
@@ -45,6 +50,8 @@ export function CalendarToolbar({
   onMonthChange,
   onPrevMonth,
   onNextMonth,
+  showTodayButton,
+  onGoToday,
   people,
   selectedPersonId,
   onSelectPerson,
@@ -54,6 +61,9 @@ export function CalendarToolbar({
   onSearchQueryChange,
   searchHits,
   onSelectSearchHit,
+  onSearchAllMonths,
+  globalSearchLoading,
+  isGlobalSearchActive,
 }: CalendarToolbarProps) {
   return (
     <div className="py-4 space-y-2.5">
@@ -86,7 +96,16 @@ export function CalendarToolbar({
           </Select>
         </div>
 
-        <div className="flex gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {showTodayButton && onGoToday && (
+            <button
+              type="button"
+              onClick={onGoToday}
+              className="rounded-lg bg-primary/10 px-2 py-1.5 text-xs font-medium text-primary hover:bg-primary/20 transition-colors"
+            >
+              Heute
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleSearch}
@@ -182,14 +201,21 @@ export function CalendarToolbar({
           </div>
 
           {searchQuery.trim() && (
-            <div className="rounded-xl border border-border bg-card p-2 shadow-sm">
+            <div className="rounded-xl border border-border bg-card p-2 shadow-sm space-y-1.5">
+              {isGlobalSearchActive && (
+                <div className="px-2 pt-0.5 text-[11px] font-medium text-muted-foreground">
+                  Ergebnisse aus allen Zeiträumen
+                </div>
+              )}
               {searchHits.length === 0 ? (
                 <p className="px-2 py-2 text-xs text-muted-foreground">
-                  Keine Termine im aktuellen Zeitraum gefunden.
+                  {isGlobalSearchActive
+                    ? 'Keine Termine gefunden.'
+                    : 'Keine Termine im aktuellen Zeitraum gefunden.'}
                 </p>
               ) : (
                 <div className="max-h-52 divide-y divide-border overflow-y-auto">
-                  {searchHits.slice(0, 12).map(hit => (
+                  {searchHits.slice(0, 20).map(hit => (
                     <button
                       key={hit.id}
                       type="button"
@@ -210,6 +236,17 @@ export function CalendarToolbar({
                     </button>
                   ))}
                 </div>
+              )}
+              {onSearchAllMonths && !isGlobalSearchActive && (
+                <button
+                  type="button"
+                  onClick={onSearchAllMonths}
+                  disabled={globalSearchLoading}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border py-1.5 text-xs font-medium text-primary hover:bg-accent transition-colors disabled:opacity-60"
+                >
+                  {globalSearchLoading && <Loader2 className="h-3 w-3 animate-spin" />}
+                  In allen Monaten suchen
+                </button>
               )}
             </div>
           )}

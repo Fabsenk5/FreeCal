@@ -18,8 +18,11 @@ export function useRelationshipRequests() {
       try {
         const data = await fetchRelationshipsApi(userId!, 'pending');
 
-        // Filter for those where I am the RECEIVER
-        const requests = data.filter((rel) => rel.related_user_id === userId);
+        // Filter for those where I am the RECEIVER and profile is available
+        const requests = data.filter(
+          (rel): rel is typeof rel & { profile: Profile } =>
+            rel.related_user_id === userId && rel.profile !== null
+        );
 
         return requests.map((req) => ({
           ...req,

@@ -96,9 +96,37 @@ export default defineConfig(({ mode }) => ({
         short_name: "Family Calendar",
         description: "Shared family calendar with OCR import - find time together",
         theme_color: "#3b82f6",
-        background_color: "#000000",
+        background_color: "#ffffff",
         display: "standalone",
         start_url: "/",
+        shortcuts: [
+          {
+            name: "Einkaufsliste",
+            short_name: "Einkauf",
+            description: "Einkaufsliste & Vorrat öffnen",
+            url: "/?tab=shopping",
+            icons: [
+              {
+                src: "/favicon/android/android-launchericon-192-192.png",
+                sizes: "192x192",
+                type: "image/png"
+              }
+            ]
+          },
+          {
+            name: "Neuer Termin",
+            short_name: "Termin",
+            description: "Schnell einen neuen Termin anlegen",
+            url: "/?tab=create",
+            icons: [
+              {
+                src: "/favicon/android/android-launchericon-192-192.png",
+                sizes: "192x192",
+                type: "image/png"
+              }
+            ]
+          }
+        ],
         icons: [
           {
             src: "/favicon/android/android-launchericon-192-192.png",

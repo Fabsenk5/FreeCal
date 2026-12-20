@@ -1,16 +1,9 @@
-import {
-    addShoppingItem,
-    buyShoppingItem,
-    consumePantryItem,
-    deleteShoppingItem,
-    reopenShoppingItem,
-    updatePantryItem,
-    updateShoppingItem,
-    type AddShoppingItemInput,
-    type PantryItem,
-    type ShoppingItem,
-    type ShoppingListSummary,
-} from '@/lib/api';
+import type {
+    AddShoppingItemInput,
+    PantryItem,
+    ShoppingItem,
+    ShoppingListSummary,
+} from '@/lib/api/shopping';
 
 const STORAGE_KEY = 'freecal_offline_queue_v1';
 
@@ -168,27 +161,28 @@ export function isNetworkOrOfflineError(err: unknown): boolean {
 }
 
 async function executeMutation(entry: OfflineMutation): Promise<void> {
+    const shoppingApi = await import('@/lib/api/shopping');
     switch (entry.type) {
         case 'shopping_buy':
-            await buyShoppingItem(entry.payload.item, entry.payload.list, entry.payload.actorId);
+            await shoppingApi.buyShoppingItem(entry.payload.item, entry.payload.list, entry.payload.actorId);
             return;
         case 'shopping_reopen':
-            await reopenShoppingItem(entry.payload.itemId);
+            await shoppingApi.reopenShoppingItem(entry.payload.itemId);
             return;
         case 'shopping_add':
-            await addShoppingItem(entry.payload.listId, entry.payload.userId, entry.payload.input);
+            await shoppingApi.addShoppingItem(entry.payload.listId, entry.payload.userId, entry.payload.input);
             return;
         case 'shopping_update':
-            await updateShoppingItem(entry.payload.itemId, entry.payload.updates);
+            await shoppingApi.updateShoppingItem(entry.payload.itemId, entry.payload.updates);
             return;
         case 'shopping_delete':
-            await deleteShoppingItem(entry.payload.itemId);
+            await shoppingApi.deleteShoppingItem(entry.payload.itemId);
             return;
         case 'pantry_consume':
-            await consumePantryItem(entry.payload.item, entry.payload.amount);
+            await shoppingApi.consumePantryItem(entry.payload.item, entry.payload.amount);
             return;
         case 'pantry_increment':
-            await updatePantryItem(entry.payload.itemId, { quantity: entry.payload.nextQuantity });
+            await shoppingApi.updatePantryItem(entry.payload.itemId, { quantity: entry.payload.nextQuantity });
             return;
     }
 }

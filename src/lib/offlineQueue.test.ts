@@ -10,7 +10,7 @@ const apiMocks = vi.hoisted(() => ({
     updateShoppingItem: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/lib/api', () => apiMocks);
+vi.mock('@/lib/api/shopping', () => apiMocks);
 
 import {
     clearOfflineQueue,

@@ -14,7 +14,7 @@ import { formatDate } from '@/utils/dateUtils';
 import { EventCard } from '@/components/calendar/EventCard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { deleteEvent, excludeOccurrence, EventWithAttendees } from '@/lib/api';
+import { deleteEvent, excludeOccurrence, searchEventsGlobal, EventWithAttendees } from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { ValentineCountdown } from '@/components/valentine/ValentineCountdown';
@@ -133,6 +133,13 @@ export function CalendarView({
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalHits, setGlobalHits] = useState<CalendarSearchHit[] | null>(null);
+  const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
+
+  const nowRef = new Date();
+  const showTodayButton =
+    currentDate.getFullYear() !== nowRef.getFullYear() ||
+    currentDate.getMonth() !== nowRef.getMonth();
 
   useEffect(() => {
     if (initialDate) {
@@ -250,6 +257,31 @@ export function CalendarView({
 
   const handlePrevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
   const handleNextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const handleGoToday = () => {
+    const today = new Date();
+    setCurrentDate(today);
+    setSelectedDate(today);
+    onSelectedDateChange?.(today);
+  };
+
+  const handleSearchQueryChange = (q: string) => {
+    setSearchQuery(q);
+    if (globalHits !== null) setGlobalHits(null);
+  };
+
+  const handleSearchAllMonths = async () => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    setGlobalSearchLoading(true);
+    try {
+      const results = await searchEventsGlobal(q);
+      setGlobalHits(results);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Suche fehlgeschlagen');
+    } finally {
+      setGlobalSearchLoading(false);
+    }
+  };
 
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
@@ -264,6 +296,7 @@ export function CalendarView({
     setSelectedEventId(hit.id);
     setSearchOpen(false);
     setSearchQuery('');
+    setGlobalHits(null);
   };
 
   const selectedEvent = events.find((e) => e.id === selectedEventId);
@@ -443,20 +476,28 @@ export function CalendarView({
           onMonthChange={m => setCurrentDate(new Date(year, m, 1))}
           onPrevMonth={handlePrevMonth}
           onNextMonth={handleNextMonth}
+          showTodayButton={showTodayButton}
+          onGoToday={handleGoToday}
           people={peopleOptions}
           selectedPersonId={selectedPersonId}
           onSelectPerson={setSelectedPersonId}
           searchOpen={searchOpen}
           onToggleSearch={() => {
             setSearchOpen(prev => {
-              if (prev) setSearchQuery('');
+              if (prev) {
+                setSearchQuery('');
+                setGlobalHits(null);
+              }
               return !prev;
             });
           }}
           searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
-          searchHits={searchHits}
+          onSearchQueryChange={handleSearchQueryChange}
+          searchHits={globalHits ?? searchHits}
           onSelectSearchHit={handleSelectSearchHit}
+          onSearchAllMonths={handleSearchAllMonths}
+          globalSearchLoading={globalSearchLoading}
+          isGlobalSearchActive={globalHits !== null}
         />
 
         <MonthView

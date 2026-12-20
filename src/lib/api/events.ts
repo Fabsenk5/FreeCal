@@ -488,3 +488,32 @@ export async function respondToInvite(eventId: string, userId: string, status: '
     }
 }
 
+export interface GlobalEventSearchResult {
+    id: string;
+    title: string;
+    start_time: string;
+    location: string | null;
+    color: string | null;
+}
+
+/**
+ * Search accessible events across all months/years by title, location, or
+ * description (RLS enforces visibility).
+ */
+export async function searchEventsGlobal(
+    query: string,
+    limit = 20,
+): Promise<GlobalEventSearchResult[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const escaped = trimmed.replace(/[%_\\]/g, '\\$&').replace(/,/g, ' ');
+    const { data, error } = await supabase
+        .from('events')
+        .select('id, title, start_time, location, color')
+        .or(`title.ilike.%${escaped}%,location.ilike.%${escaped}%,description.ilike.%${escaped}%`)
+        .order('start_time', { ascending: true })
+        .limit(limit);
+    if (error) throw new Error(error.message);
+    return (data || []) as GlobalEventSearchResult[];
+}
+

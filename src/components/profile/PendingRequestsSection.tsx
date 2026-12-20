@@ -36,7 +36,10 @@ export function PendingRequestsSection() {
     try {
       const data = await fetchRelationshipsApi(user.id, 'pending');
 
-      const requests = data.filter((rel) => rel.user_id === user.id);
+      const requests = data.filter(
+        (rel): rel is typeof rel & { profile: NonNullable<typeof rel.profile> } =>
+          rel.user_id === user.id && rel.profile !== null
+      );
 
       const requestsWithProfiles = requests.map((req) => ({
         id: req.id,
