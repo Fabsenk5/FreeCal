@@ -6,6 +6,7 @@ import { InviteInbox } from '@/components/notifications/InviteInbox';
 import { MonthView } from '@/components/calendar/MonthView';
 import { CalendarToolbar, type CalendarPersonOption, type CalendarSearchHit } from '@/components/calendar/CalendarToolbar';
 import { EventDetailsDialog } from '@/components/calendar/EventDetailsDialog';
+import type { EventPersonInfo } from '@/components/calendar/eventDetailsUtils';
 import { useEvents, buildEventsQueryOptions } from '@/hooks/useEvents';
 import { useCalendarRealtime } from '@/hooks/useCalendarRealtime';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PullToRefreshIndicator } from '@/components/ui/PullToRefreshIndicator';
-import { deleteEvent, excludeOccurrence, searchEventsGlobal, EventWithAttendees } from '@/lib/api';
+import { deleteEvent, excludeOccurrence, respondToInvite, searchEventsGlobal, EventWithAttendees } from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { ValentineCountdown } from '@/components/valentine/ValentineCountdown';
@@ -215,6 +216,25 @@ export function CalendarView({
     return list;
   }, [profile, relationships]);
 
+  const peopleMap = useMemo<Record<string, EventPersonInfo>>(() => {
+    const map: Record<string, EventPersonInfo> = {};
+    if (profile) {
+      map[profile.id] = {
+        id: profile.id,
+        displayName: profile.display_name,
+        color: profile.calendar_color,
+      };
+    }
+    for (const rel of relationships) {
+      map[rel.profile.id] = {
+        id: rel.profile.id,
+        displayName: rel.profile.display_name,
+        color: rel.profile.calendar_color,
+      };
+    }
+    return map;
+  }, [profile, relationships]);
+
   const filteredEvents = useMemo(() => {
     if (!selectedPersonId) return events;
     return events.filter(e =>
@@ -370,6 +390,18 @@ export function CalendarView({
         description: 'Copy this error and paste in chat for help',
         duration: 10000,
       });
+    }
+  };
+
+  const handleRespondInvite = async (nextStatus: 'accepted' | 'declined') => {
+    if (!selectedEvent || !profile) return;
+    try {
+      await respondToInvite(selectedEvent._originalEventId || selectedEvent.id, profile.id, nextStatus);
+      toast.success(nextStatus === 'accepted' ? 'Einladung zugesagt' : 'Einladung abgesagt');
+      refreshEvents();
+    } catch (err) {
+      console.error('Respond invite error:', err);
+      toast.error('Antwort konnte nicht gespeichert werden');
     }
   };
 
@@ -605,7 +637,7 @@ export function CalendarView({
                           variant={status === 'pending' ? 'outline' : 'secondary'}
                           className="absolute top-2 right-2 z-10 px-1.5 py-0 text-[10px]"
                         >
-                          {status === 'pending' ? 'Pending' : 'Declined'}
+                          {status === 'pending' ? 'Ausstehend' : 'Abgelehnt'}
                         </Badge>
                       )}
                       <EventCard
@@ -636,6 +668,9 @@ export function CalendarView({
         onShowDeleteDialogChange={setShowDeleteDialog}
         onExcludeOccurrence={handleExcludeOccurrence}
         onDeleteSeries={handleDeleteEvent}
+        peopleMap={peopleMap}
+        currentUserId={profile?.id}
+        onRespondInvite={handleRespondInvite}
       />
     </div>
   );
