@@ -7,6 +7,7 @@ import mcpRoutes from './routes/mcpRoutes';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { warmUpPool, pingDatabase, closePool } from './db/connectionPool';
+import { redactLogPath } from './utils/logRedaction';
 
 
 dotenv.config();
@@ -38,6 +39,7 @@ performKeepAlive();
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 // Security headers
@@ -105,10 +107,6 @@ function redactObject(value: unknown): unknown {
     return copy;
 }
 
-function redactPath(path: string): string {
-    return path.replace(/(\/mcp\/key\/)[^/?#]+/i, '$1***');
-}
-
 app.use((req, res, next) => {
     const start = Date.now();
     if (!IS_PROD && req.body && Object.keys(req.body).length > 0) {
@@ -116,7 +114,7 @@ app.use((req, res, next) => {
     }
     res.on('finish', () => {
         const durationMs = Date.now() - start;
-        console.log(`[${new Date().toISOString()}] ${req.method} ${redactPath(req.path)} ${res.statusCode} ${durationMs}ms`);
+        console.log(`[${new Date().toISOString()}] ${req.method} ${redactLogPath(req.originalUrl || req.path)} ${res.statusCode} ${durationMs}ms`);
     });
     next();
 });
@@ -144,7 +142,7 @@ app.get('/health', async (req, res) => {
 // JSON error middleware (must be registered AFTER the routes):
 // returns a generic message to clients, details go to the server log only.
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error(`[${new Date().toISOString()}] Unhandled error on ${req.method} ${redactPath(req.path)}:`, err);
+    console.error(`[${new Date().toISOString()}] Unhandled error on ${req.method} ${redactLogPath(req.originalUrl || req.path)}:`, err);
     if (res.headersSent) return next(err);
     const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
     res.status(status).json({ error: status === 500 ? 'Internal server error' : String(err?.message || 'Request failed') });
