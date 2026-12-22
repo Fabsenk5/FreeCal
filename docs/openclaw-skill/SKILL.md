@@ -67,5 +67,6 @@ If you prefer discovering routes dynamically, call `GET /api/agent/capabilities`
 ## Usage Tips
 - When the user says "Pack X auf die Einkaufsliste" without naming a list, call `add_shopping_item` directly — it defaults to the most recent `lebensmittel` list.
 - When adding multiple groceries at once, prefer `add_shopping_items`.
+- For converting recipes or loose grocery notes into scaled, deduplicated shopping lists (with mandatory upfront questions), use the companion skill [`freecal-shopping-recipes/SKILL.md`](./freecal-shopping-recipes/SKILL.md).
 - When adding a travel destination without coordinates, pass `name`, `city`, and `country`; FreeCal handles geocoding automatically.
 - Before creating a meeting with a partner/family member, call `get_me` to resolve their UUID and `find_free_time` to check mutual availability.

@@ -79,7 +79,7 @@ Example MCP client config snippet:
 
 ### Option 2: OpenClaw Skill + REST API
 
-Copy [`docs/openclaw-skill/SKILL.md`](./openclaw-skill/SKILL.md) into your OpenClaw skills directory and provide `FREECAL_API_URL` (`https://freecal.onrender.com`) and `FREECAL_API_KEY` (`fc_...`).
+Copy [`docs/openclaw-skill/SKILL.md`](./openclaw-skill/SKILL.md) (general FreeCal skill) and/or [`docs/openclaw-skill/freecal-shopping-recipes/SKILL.md`](./openclaw-skill/freecal-shopping-recipes/SKILL.md) (dedicated recipe-to-shopping-list assistant with mandatory portion/list/pantry questions) into your OpenClaw skills directory and provide `FREECAL_API_URL` (`https://freecal.onrender.com`) and `FREECAL_API_KEY` (`fc_...`).
 
 ---
 
