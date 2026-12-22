@@ -18,3 +18,12 @@ export const pushLimiter = rateLimit({
     legacyHeaders: false,
     message: { message: 'Too many requests, please try again later.' },
 });
+
+// Generous limit for authenticated agent REST & MCP requests (per IP)
+export const agentLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    limit: 180,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many agent requests, please try again later.' },
+});

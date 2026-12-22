@@ -135,6 +135,48 @@ CREATE TABLE event_viewers (
 - Attendees can see viewers
 - Only event owner can add/remove viewers
 
+### shopping_lists / shopping_list_members / shopping_items / pantry_items
+
+Bring!-style shared shopping lists with automatic **"Vorrat Zuhause"** (household pantry) tracking (`supabase/shopping.sql`).
+
+- `shopping_lists`: `id`, `owner_id`, `name`, `template` (`lebensmittel | haushalt | einrichtung | custom`), `color`, `track_to_pantry`, `created_at`, `updated_at`.
+- `shopping_list_members`: `(list_id, user_id)` composite PK, `role` (`editor | viewer`).
+- `shopping_items`: `id`, `list_id`, `catalog_key` (matches `src/data/shoppingCatalog.ts` or `custom:<slug>`), `name`, `quantity` (`NUMERIC`), `unit`, `note`, `category`, `status` (`open | bought`), `added_by`, `bought_at`, `created_at`, `updated_at`.
+- `pantry_items`: `id`, `owner_id`, `catalog_key` (unique per `owner_id`), `name`, `quantity` (`NUMERIC`), `unit`, `category`, `source_list_id`, `created_at`, `updated_at`.
+
+Buying an item from a `track_to_pantry=true` list marks it `bought` (retained as history) and atomically upserts/increments `pantry_items`.
+
+### travel_locations
+
+World Map pins (visited locations & travel wishlist).
+
+- Columns: `id`, `user_id`, `name`, `latitude` (`TEXT`), `longitude` (`TEXT`), `country`, `city`, `visited_date`, `with_relationship_id`, `is_wishlist`, `notes`, `created_at`, `updated_at`.
+- RLS: readable by owner and tagged `with_relationship_id`; writable/deletable by owner only.
+
+### event_comments / event_checklists / push_subscriptions
+
+- `event_comments`: `id`, `event_id`, `user_id`, `content`, `created_at`
+- `event_checklists`: `id`, `event_id`, `title`, `is_completed`, `created_at`
+- `push_subscriptions`: `id`, `user_id`, `endpoint`, `p256dh`, `auth`, `created_at`
+
+### mood_boards / mood_board_items / mood_board_members / mood_board_votes / mood_board_comments
+
+Pinterest-style shared idea collections (`supabase/moodboards.sql`) with private image storage bucket `board-images`. Categories: `shopping | interior | outfit | other`. (Distinct from the transactional **Shopping Lists** feature above.)
+
+### feature_wishes
+
+Shared feature wishlist (`id`, `title`, `status`, `created_by`, `created_at`).
+
+## Agent & MCP API (Backend on Render)
+
+In addition to direct Supabase access from the PWA, the Express backend (`backend/src/index.ts`) exposes a secured Remote **MCP Server** and mirroring **REST API** for external AI agents such as OpenClaw:
+
+- **MCP (Streamable HTTP JSON-RPC 2.0):** `POST /mcp` (`GET /mcp` for metadata) — supports `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` with 29 tools and 5 live `freecal://*` resources.
+- **REST API:** `/api/agent/*` (`GET /api/agent/capabilities` lists all endpoints).
+- **Authentication:** `X-API-Key: <AGENT_API_KEY>` or `Authorization: Bearer <AGENT_API_KEY | Supabase JWT>` (`backend/src/middleware/agentAuth.ts`). All operations enforce per-user authorization in code before calling `supabaseAdmin`.
+- **Domains exposed:** Profile/Contacts, Shopping Lists & Pantry (with German catalog/category resolver), Travel Locations (with OpenStreetMap Nominatim geocoding fallback), and Events / Checklists / Comments / Free Time Finder.
+- See `docs/OPENCLAW_INTEGRATION.md` and `docs/openclaw-skill/SKILL.md` for setup and tool documentation.
+
 ## Frontend Architecture
 
 ### Authentication Flow

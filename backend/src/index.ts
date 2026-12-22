@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import * as dotenv from 'dotenv';
 import apiRoutes from './routes/apiRoutes';
+import agentRoutes from './routes/agentRoutes';
+import mcpRoutes from './routes/mcpRoutes';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { warmUpPool, pingDatabase, closePool } from './db/connectionPool';
@@ -70,7 +72,7 @@ if (!process.env.FRONTEND_URL) {
         },
         credentials: true,
         methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-        allowedHeaders: ['Content-Type', 'Authorization'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'Mcp-Session-Id'],
     }));
 }
 app.use(express.json({ limit: '100kb' }));
@@ -87,6 +89,9 @@ const SENSITIVE_BODY_FIELDS = [
     'p256dh',
     'auth',
     'body',
+    'apiKey',
+    'api_key',
+    'x-api-key',
 ];
 const IS_PROD = process.env.NODE_ENV === 'production';
 
@@ -113,6 +118,8 @@ app.use((req, res, next) => {
 });
 
 // Routes
+app.use('/api/agent', agentRoutes);
+app.use('/mcp', mcpRoutes);
 app.use('/api', apiRoutes);
 
 // Enhanced health endpoint with DB validation

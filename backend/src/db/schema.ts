@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, boolean, timestamp, jsonb, integer, check, unique } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, boolean, timestamp, jsonb, integer, numeric, primaryKey, unique } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 // Profiles Table (Extends Auth Users - though here we might treat it as the main user table)
@@ -137,4 +137,59 @@ export const eventChecklists = pgTable('event_checklists', {
     isCompleted: boolean('is_completed').default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
+
+// Shopping Lists Table (Bring!-style lists; authoritative RLS lives in supabase/shopping.sql)
+export const shoppingLists = pgTable('shopping_lists', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: uuid('owner_id').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    template: text('template', { enum: ['lebensmittel', 'haushalt', 'einrichtung', 'custom'] }).notNull().default('custom'),
+    color: text('color').notNull().default('#E85D66'),
+    trackToPantry: boolean('track_to_pantry').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Shopping List Members Table
+export const shoppingListMembers = pgTable('shopping_list_members', {
+    listId: uuid('list_id').notNull().references(() => shoppingLists.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['editor', 'viewer'] }).notNull().default('editor'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+    pk: primaryKey({ columns: [t.listId, t.userId] }),
+}));
+
+// Shopping Items Table
+export const shoppingItems = pgTable('shopping_items', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    listId: uuid('list_id').notNull().references(() => shoppingLists.id, { onDelete: 'cascade' }),
+    catalogKey: text('catalog_key').notNull(),
+    name: text('name').notNull(),
+    quantity: numeric('quantity').notNull().default('1'),
+    unit: text('unit').notNull().default(''),
+    note: text('note').notNull().default(''),
+    category: text('category').notNull().default('sonstiges'),
+    status: text('status', { enum: ['open', 'bought'] }).notNull().default('open'),
+    addedBy: uuid('added_by').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    boughtAt: timestamp('bought_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Household Pantry Table ("Vorrat Zuhause")
+export const pantryItems = pgTable('pantry_items', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: uuid('owner_id').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    catalogKey: text('catalog_key').notNull(),
+    name: text('name').notNull(),
+    quantity: numeric('quantity').notNull().default('1'),
+    unit: text('unit').notNull().default(''),
+    category: text('category').notNull().default('sonstiges'),
+    sourceListId: uuid('source_list_id').references(() => shoppingLists.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+    uniqueOwnerCatalog: unique().on(t.ownerId, t.catalogKey),
+}));
 
