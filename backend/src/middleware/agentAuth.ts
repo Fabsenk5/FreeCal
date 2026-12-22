@@ -120,6 +120,12 @@ function getPresentedCredential(req: Request): string | null {
         }
     }
 
+    // Secret-path fallback for MCP clients without custom header support (/mcp/key/:apiKey)
+    const paramKey = req.params?.apiKey;
+    if (typeof paramKey === 'string' && paramKey.trim()) {
+        return paramKey.trim();
+    }
+
     return null;
 }
 

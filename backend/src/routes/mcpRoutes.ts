@@ -11,9 +11,9 @@ import {
 
 const router = Router();
 
-router.use(agentLimiter, authenticateAgent);
+router.use(agentLimiter);
 
-router.get('/', (_req: AgentRequest, res: Response) => {
+function handleGetMcpInfo(_req: AgentRequest, res: Response): void {
     res.json({
         ...MCP_SERVER_INFO,
         protocolVersion: MCP_PROTOCOL_VERSION,
@@ -23,9 +23,9 @@ router.get('/', (_req: AgentRequest, res: Response) => {
         toolCount: MCP_TOOLS.length,
         resourceCount: MCP_RESOURCES.length,
     });
-});
+}
 
-router.post('/', async (req: AgentRequest, res: Response) => {
+async function handlePostMcpRpc(req: AgentRequest, res: Response): Promise<void> {
     const user = req.agentUser;
     if (!user) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -59,6 +59,12 @@ router.post('/', async (req: AgentRequest, res: Response) => {
         return;
     }
     res.json(response);
-});
+}
+
+// Mount authenticateAgent per route so req.params.apiKey is populated on /key/:apiKey
+router.get('/', authenticateAgent, handleGetMcpInfo);
+router.post('/', authenticateAgent, handlePostMcpRpc);
+router.get('/key/:apiKey', authenticateAgent, handleGetMcpInfo);
+router.post('/key/:apiKey', authenticateAgent, handlePostMcpRpc);
 
 export default router;

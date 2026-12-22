@@ -57,9 +57,10 @@ All API keys are matched in constant time (SHA-256 + `crypto.timingSafeEqual`). 
 
 ### Option 1: Remote MCP Server (recommended)
 
-- **Endpoint:** `https://freecal-backend.onrender.com/mcp`
+- **Endpoint:** `https://freecal.onrender.com/mcp`
 - **Transport:** Streamable HTTP (JSON-RPC 2.0)
 - **Header:** `X-API-Key: <AGENT_API_KEY>` (or `Authorization: Bearer <AGENT_API_KEY>`)
+- **Headerless client fallback:** `https://freecal.onrender.com/mcp/key/<AGENT_API_KEY>` (secret path segment is automatically redacted as `***` in server logs)
 
 Example MCP client config snippet:
 
@@ -67,7 +68,7 @@ Example MCP client config snippet:
 {
   "mcpServers": {
     "freecal": {
-      "url": "https://freecal-backend.onrender.com/mcp",
+      "url": "https://freecal.onrender.com/mcp",
       "headers": {
         "X-API-Key": "fc_your-generated-secret"
       }
@@ -78,7 +79,7 @@ Example MCP client config snippet:
 
 ### Option 2: OpenClaw Skill + REST API
 
-Copy [`docs/openclaw-skill/SKILL.md`](./openclaw-skill/SKILL.md) into your OpenClaw skills directory and provide `FREECAL_API_URL` (`https://freecal-backend.onrender.com`) and `FREECAL_API_KEY` (`fc_...`).
+Copy [`docs/openclaw-skill/SKILL.md`](./openclaw-skill/SKILL.md) into your OpenClaw skills directory and provide `FREECAL_API_URL` (`https://freecal.onrender.com`) and `FREECAL_API_KEY` (`fc_...`).
 
 ---
 
@@ -87,26 +88,26 @@ Copy [`docs/openclaw-skill/SKILL.md`](./openclaw-skill/SKILL.md) into your OpenC
 ```bash
 # Discover capabilities
 curl -s -H "X-API-Key: $FREECAL_API_KEY" \
-  https://freecal-backend.onrender.com/api/agent/capabilities | jq .
+  https://freecal.onrender.com/api/agent/capabilities | jq .
 
 # List shopping lists
 curl -s -H "X-API-Key: $FREECAL_API_KEY" \
-  https://freecal-backend.onrender.com/api/agent/shopping/lists | jq .
+  https://freecal.onrender.com/api/agent/shopping/lists | jq .
 
 # Add an item to the default "lebensmittel" list (auto-categorizes Frischhaltefolie -> haushalt)
 curl -s -X POST -H "X-API-Key: $FREECAL_API_KEY" -H "Content-Type: application/json" \
   -d '{"name":"Frischhaltefolie","quantity":1,"unit":"Rolle"}' \
-  https://freecal-backend.onrender.com/api/agent/shopping/items | jq .
+  https://freecal.onrender.com/api/agent/shopping/items | jq .
 
 # Add a travel location with automatic geocoding
 curl -s -X POST -H "X-API-Key: $FREECAL_API_KEY" -H "Content-Type: application/json" \
   -d '{"name":"Kyoto","country":"Japan","is_wishlist":true,"notes":"Kirschblüte"}' \
-  https://freecal-backend.onrender.com/api/agent/locations | jq .
+  https://freecal.onrender.com/api/agent/locations | jq .
 
 # MCP initialize & tools/list
 curl -s -X POST -H "X-API-Key: $FREECAL_API_KEY" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
-  https://freecal-backend.onrender.com/mcp | jq '.result.tools | map(.name)'
+  https://freecal.onrender.com/mcp | jq '.result.tools | map(.name)'
 ```
 
 ---

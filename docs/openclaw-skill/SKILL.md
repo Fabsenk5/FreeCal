@@ -10,8 +10,9 @@ FreeCal is a shared calendar, shopping list, pantry, and travel location app.
 
 ## Connection & Authentication
 
-- **Base URL:** `${FREECAL_API_URL}` (production: `https://freecal-backend.onrender.com`)
+- **Base URL:** `${FREECAL_API_URL}` (production: `https://freecal.onrender.com`)
 - **MCP Endpoint:** `${FREECAL_API_URL}/mcp` (Streamable HTTP JSON-RPC 2.0)
+- **Headerless MCP Endpoint:** `${FREECAL_API_URL}/mcp/key/${FREECAL_API_KEY}`
 - **REST Base:** `${FREECAL_API_URL}/api/agent`
 - **Auth Header:** `X-API-Key: ${FREECAL_API_KEY}` (or `Authorization: Bearer ${FREECAL_API_KEY}`)
 
